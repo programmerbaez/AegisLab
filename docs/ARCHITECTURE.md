@@ -1,9 +1,11 @@
 # Arquitectura
 `src/` contiene presentación React, estilos y contrato IPC. `src-tauri/` compone la aplicación, resuelve rutas del sistema, gestiona archivos y expone comandos específicos. `crates/core/` contiene modelos, errores y almacenamiento sin dependencia de Tauri.
 
-Flujo: React → invoke tipado → comandos Rust → Store → SQLite. El Store serializa acceso mediante Mutex; la configuración utiliza un único registro y migraciones transaccionales. La base se crea en el directorio de datos de la aplicación. No hay acceso a proyectos ni red desde el núcleo.
+Flujo: React → invoke tipado → comandos Rust → Store → SQLite. El Store serializa acceso mediante Mutex; la configuración utiliza un único registro y migraciones transaccionales. La base se crea en el directorio de datos de la aplicación. El núcleo solo lee proyectos locales autorizados, sin red.
 
-Los motores se incorporarán como crates independientes; sus contratos se definirán en fase 05 y sus restricciones en fase 06. No se crean crates vacíos que aparenten funcionalidad.
+## Orquestación · Fase 05
+
+`audit/mod.rs` define `Scanner` y el motor de inventario. `audit/scheduler.rs` prepara planes de un solo uso, limita la cola y el paralelismo con Tokio y aísla los errores por motor. `audit_store.rs` persiste estados y resultados por etapas en SQLite. El adaptador Tauri comparte el `Store` mediante `Arc`, emite eventos y expone planificación, aprobación, seguimiento y cancelación a `src/Audits.tsx`. [Contrato y límites](SCANNER_DEVELOPMENT.md).
 
 ## Interfaz y almacenamiento · Fase 03
 

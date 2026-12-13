@@ -1,4 +1,4 @@
-# Almacenamiento local · Fase 03
+# Almacenamiento local
 
 ## Ubicaciones
 
@@ -19,6 +19,7 @@ El asistente permite elegir entre almacenamiento local y local más una segunda 
 
 - **0 → 1**: preferencias de la fase 02. Sin fila se aplican los valores iniciales.
 - **1 → 2**: conserva el tema del JSON anterior, completa los demás valores y añade seis tablas. Los registros en memoria de la fase 02 no existían en disco.
+- **2 → 3**: añade el identificador público único y el JSON del trabajo sin cambiar las claves internas. Las auditorías anteriores conservan sus relaciones y ambos campos nulos; no se interpretan como trabajos. Al restaurar una copia antigua se migra el temporal, no el archivo de respaldo.
 
 Todas las tablas tienen `id INTEGER PRIMARY KEY`. Los campos son obligatorios salvo donde se indica `?`. Definición ejecutable: `crates/core/src/database.rs`.
 
@@ -27,12 +28,16 @@ Todas las tablas tienen `id INTEGER PRIMARY KEY`. Los campos son obligatorios sa
 | `preferences` | `id=1`, `value TEXT` (JSON validado) |
 | `projects` | ID autoincremental, `name TEXT`, `path TEXT`, `path_key TEXT UNIQUE` (normalización léxica, sin resolver archivos) |
 | `engines` | `name TEXT UNIQUE`, `version TEXT?` |
-| `audits` | `project_id INTEGER → projects`, `engine_id INTEGER? → engines`, `status TEXT`, `started_at TEXT` (UTC por defecto), `finished_at TEXT?` |
+| `audits` | `project_id INTEGER → projects`, `engine_id INTEGER? → engines`, `status TEXT`, `started_at TEXT` (UTC por defecto), `finished_at TEXT?`, `public_id TEXT? UNIQUE`, `job_json TEXT?` |
 | `findings` | `audit_id INTEGER → audits`, `title TEXT`, `severity TEXT` |
 | `evidence` | `finding_id INTEGER → findings`, `description TEXT` |
 | `metrics` | `audit_id INTEGER → audits`, `name TEXT`, `value REAL` |
 
-Las relaciones usan `ON DELETE CASCADE`, salvo motor → auditoría (`SET NULL`). Retirar un registro no elimina archivos. En esta fase solo se escriben proyectos y preferencias; el resto es esquema, no resultados ni motores instalados.
+Las relaciones usan `ON DELETE CASCADE`, salvo motor → auditoría (`SET NULL`). Retirar un proyecto elimina su historial, no sus archivos.
+
+La creación comprueba que la ruta del plan coincide con la del proyecto registrado. **Las exclusiones son de sesión**: antes de cada escritura se vacía `plan.exclusions` en una copia del trabajo, sin modificar el plan en ejecución. El historial muestra todos los trabajos activos y los últimos 50 finalizados por orden de creación.
+
+La vista `active_audits` reúne los trabajos `queued`, `running` y `cancelling`; mientras haya alguno, no se permite editar ni eliminar su proyecto. Al iniciar el orquestador se marcan como `interrupted` sin descartar resultados guardados ni reanudar la ejecución. El cierre de cada trabajo guarda en una transacción su estado, JSON, fecha de fin y métricas por motor (`motor.elapsed_ms`, `motor.passed` y `motor.nombre`).
 
 ## Preferencias
 

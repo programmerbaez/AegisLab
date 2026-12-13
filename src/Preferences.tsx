@@ -68,7 +68,7 @@ function Fields({ section, prefs, storage, busy, change, wizard }: Options & { s
       </>;
     case 'Límites de recursos':
       return <>
-        <p>{t('Estos valores se guardan, pero aún no se aplican.')}</p>
+        <p>{t('Los planes usan estos valores para seleccionar motores. No limitan el consumo del sistema.')}</p>
         <form id="limits" className="flex flex-wrap items-end gap-4" key={`${prefs.cpuPercent}-${prefs.memoryMb}`}
           onSubmit={event => {
             event.preventDefault();
@@ -87,7 +87,7 @@ function Fields({ section, prefs, storage, busy, change, wizard }: Options & { s
             onChange={e => change({ ...prefs, autoBackup: e.target.checked })} />
           {t('Crear copias al cerrar la aplicación normalmente')}
         </label>}
-        <p>{t('Motores de auditoría e IA')} · {t('No disponible')}</p>
+        <p>{t('Motores de pruebas e IA')} · {t('No disponible')}</p>
       </>;
   }
 }

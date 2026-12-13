@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 [dependencies]
+tokio = { version = "=1.54.2", features = ["rt-multi-thread", "sync", "time"] }
+uuid = { version = "=1.18.1", features = ["v4"] }
 cap-std = "=3.4.5"
 cap-fs-ext = "=3.4.5"
 ignore = "=0.4.23"

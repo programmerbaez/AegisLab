@@ -1,0 +1,262 @@
+use super::*;
+use crate::AppError;
+use std::{fs, time::Duration};
+use tokio::time::{sleep, timeout};
+
+fn fixture() -> (tempfile::TempDir, Arc<Store>, i64) {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = Arc::new(Store::open(&tmp.path().join("test.sqlite3")).unwrap());
+    let root = tmp.path().join("project");
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("main.rs"), "fn main() {}").unwrap();
+    fs::write(root.join("ignore.js"), "").unwrap();
+    #[cfg(unix)]
+    let root = root.canonicalize().unwrap();
+    let id = store
+        .add_project("Fixture".into(), root.to_str().unwrap().into())
+        .unwrap()[0]
+        .id;
+    (tmp, store, id)
+}
+
+async fn wait(store: &Store, id: &str, state: State) -> Job {
+    timeout(Duration::from_secs(5), async {
+        loop {
+            let job = store
+                .list_audits()
+                .unwrap()
+                .into_iter()
+                .find(|j| j.id == id)
+                .unwrap();
+            if job.state == state {
+                return job;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap()
+}
+
+fn run(test: impl std::future::Future<Output = ()>) {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap()
+        .block_on(test);
+}
+
+#[test]
+fn approved_inventory_is_single_use_and_survives_reopen() {
+    run(async {
+        let (tmp, store, project) = fixture();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let worker = Arc::new(
+            Orchestrator::new(store.clone(), move |event| tx.send(event).unwrap()).unwrap(),
+        );
+        let plan = worker
+            .plan(
+                project,
+                Profile::Custom,
+                vec!["ignore.js".into()],
+                vec!["inventory".into()],
+            )
+            .unwrap();
+        assert!(store.list_audits().unwrap().is_empty());
+        let id = worker.approve(&plan.id).unwrap();
+        assert_ne!(id, plan.id);
+        assert!(worker.approve(&plan.id).is_err());
+        let job = wait(&store, &id, State::Completed).await;
+        assert_eq!(job.progress, 100);
+        assert_eq!(job.results[0].metrics["files"], 1);
+        assert_eq!(job.results[0].passed, 0);
+        assert!(job.plan.exclusions.is_empty());
+        let events: Vec<_> = rx.try_iter().map(|e| e.state).collect();
+        assert_eq!(events[0], State::Queued);
+        assert!(events.contains(&State::Running));
+        assert_eq!(events.last(), Some(&State::Completed));
+        drop(worker);
+        drop(store);
+        let db = Store::open(&tmp.path().join("test.sqlite3")).unwrap();
+        assert_eq!(db.list_audits().unwrap()[0].id, id);
+        let count: i64 = db
+            .connection()
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM metrics WHERE name='inventory.files' AND value=1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 1);
+    });
+}
+
+#[test]
+fn stale_empty_or_unapproved_plans_cannot_run() {
+    run(async {
+        let (_tmp, store, project) = fixture();
+        let worker = Arc::new(Orchestrator::new(store.clone(), |_| {}).unwrap());
+        assert!(worker.approve("forged").is_err());
+        for profile in [Profile::Performance, Profile::Custom] {
+            let plan = worker.plan(project, profile, vec![], vec![]).unwrap();
+            assert_eq!(plan.engines[0].skip.as_deref(), Some("profile"));
+            assert!(worker.approve(&plan.id).is_err());
+        }
+        let plan = worker.plan(project, Profile::Deep, vec![], vec![]).unwrap();
+        store
+            .update_project(project, "Renamed".into(), plan.path.clone())
+            .unwrap();
+        assert!(worker.approve(&plan.id).is_err());
+        assert!(store.list_audits().unwrap().is_empty());
+    });
+}
+
+struct Probe(&'static str);
+
+impl Scanner for Probe {
+    fn descriptor(&self) -> Engine {
+        let mut e = Inventory.descriptor();
+        e.id = self.0.into();
+        if self.0 == "slow" {
+            e.timeout_ms = 30;
+        }
+        if self.0 == "unsafe" {
+            e.risk = "dynamic".into();
+        }
+        e
+    }
+
+    fn run(&self, ctx: Context<'_>) -> Result<Report, &'static str> {
+        match self.0 {
+            "panic" => panic!("test only"),
+            "error" => return Err("fixture"),
+            "wait" | "slow" => {
+                ctx.progress(42);
+                for _ in 0..1000 {
+                    if ctx.cancelled() {
+                        return Err("stopped");
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+            _ => {}
+        }
+        Ok(Report {
+            passed: 1,
+            ..Report::default()
+        })
+    }
+}
+
+#[test]
+fn isolated_failures_timeout_and_skips_never_pass() {
+    run(async {
+        let (_tmp, store, project) = fixture();
+        let mut worker = Orchestrator::new(store.clone(), |_| {}).unwrap();
+        worker.engines = ["panic", "error", "unsafe", "slow", "ok"]
+            .into_iter()
+            .map(|name| Arc::new(Probe(name)) as Arc<dyn Scanner>)
+            .collect();
+        let worker = Arc::new(worker);
+        let plan = worker.plan(project, Profile::Full, vec![], vec![]).unwrap();
+        let id = worker.approve(&plan.id).unwrap();
+        let job = wait(&store, &id, State::Partial).await;
+        assert_eq!(
+            job.results
+                .iter()
+                .map(|r| (r.state, r.passed))
+                .collect::<Vec<_>>(),
+            [
+                (State::Failed, 0),
+                (State::Failed, 0),
+                (State::Skipped, 0),
+                (State::TimedOut, 0),
+                (State::Completed, 1),
+            ]
+        );
+    });
+}
+
+#[test]
+fn concurrency_progress_and_cooperative_cancellation() {
+    run(async {
+        let (_tmp, store, project) = fixture();
+        let mut worker = Orchestrator::new(store.clone(), |_| {}).unwrap();
+        worker.engines = vec![Arc::new(Probe("wait"))];
+        let worker = Arc::new(worker);
+        let mut ids = vec![];
+        for _ in 0..3 {
+            let plan = worker
+                .plan(project, Profile::Quick, vec![], vec![])
+                .unwrap();
+            ids.push(worker.approve(&plan.id).unwrap());
+        }
+        timeout(Duration::from_secs(3), async {
+            while store
+                .list_audits()
+                .unwrap()
+                .iter()
+                .filter(|j| j.progress == 42)
+                .count()
+                != 2
+            {
+                sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let queued = store
+            .list_audits()
+            .unwrap()
+            .into_iter()
+            .find(|j| j.state == State::Queued)
+            .unwrap();
+        assert!(matches!(
+            store.remove_project(project),
+            Err(AppError::ActiveAudit)
+        ));
+        worker.cancel(&queued.id).unwrap();
+        assert!(wait(&store, &queued.id, State::Cancelled)
+            .await
+            .results
+            .is_empty());
+        worker.cancel_all();
+        for id in ids {
+            let job = wait(&store, &id, State::Cancelled).await;
+            assert!(job.progress < 100 && job.results.iter().all(|r| r.passed == 0));
+        }
+    });
+}
+
+#[test]
+fn recovery_keeps_completed_engines_without_restarting() {
+    let (tmp, store, project) = fixture();
+    let worker = Orchestrator::new(store.clone(), |_| {}).unwrap();
+    let job = Job {
+        id: "interrupted".into(),
+        plan: worker
+            .plan(project, Profile::Quick, vec![], vec![])
+            .unwrap(),
+        state: State::Running,
+        progress: 50,
+        elapsed_ms: 12,
+        results: vec![Outcome {
+            engine: "first".into(),
+            state: State::Completed,
+            metrics: BTreeMap::new(),
+            passed: 1,
+            elapsed_ms: 11,
+            error: None,
+        }],
+    };
+    store.create_audit(&job).unwrap();
+    drop(worker);
+    drop(store);
+    let db = Arc::new(Store::open(&tmp.path().join("test.sqlite3")).unwrap());
+    let _worker = Orchestrator::new(db.clone(), |_| {}).unwrap();
+    let jobs = db.list_audits().unwrap();
+    assert_eq!(jobs[0].state, State::Interrupted);
+    assert_eq!(jobs[0].results[0].passed, 1);
+    assert!(db.remove_project(project).is_ok());
+}

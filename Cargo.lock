@@ -22,7 +22,9 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.12",
+ "tokio",
  "toml 0.8.23",
+ "uuid",
 ]
 
 [[package]]

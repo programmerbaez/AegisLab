@@ -1,0 +1,166 @@
+//! Planes aprobados y motores locales. No depende de Tauri.
+mod scheduler;
+pub use scheduler::Orchestrator;
+#[cfg(test)]
+mod tests;
+
+use crate::{Detector, Store};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    sync::{
+        atomic::{AtomicBool, AtomicU8, Ordering},
+        Arc,
+    },
+};
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Profile {
+    Quick,
+    Full,
+    Deep,
+    Performance,
+    Custom,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum State {
+    Queued,
+    Running,
+    Cancelling,
+    Cancelled,
+    Completed,
+    Partial,
+    Failed,
+    TimedOut,
+    Skipped,
+    Interrupted,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Engine {
+    pub id: String,
+    pub version: String,
+    pub technologies: Vec<String>,
+    pub capabilities: Vec<String>,
+    pub requirements: Vec<String>,
+    pub risk: String,
+    pub cpu_percent: u8,
+    pub memory_mb: u32,
+    pub timeout_ms: u64,
+    pub parameters: Vec<String>,
+    pub skip: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Plan {
+    pub id: String,
+    pub project_id: i64,
+    pub project: String,
+    pub path: String,
+    pub profile: Profile,
+    pub exclusions: Vec<String>,
+    pub engines: Vec<Engine>,
+    pub concurrency: u32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Job {
+    pub id: String,
+    pub plan: Plan,
+    pub state: State,
+    pub progress: u8,
+    pub elapsed_ms: u64,
+    pub results: Vec<Outcome>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Outcome {
+    pub engine: String,
+    pub state: State,
+    pub passed: u32,
+    pub metrics: BTreeMap<String, u64>,
+    pub error: Option<String>,
+    pub elapsed_ms: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Event {
+    pub id: String,
+    pub state: State,
+    pub progress: u8,
+    pub engine: Option<String>,
+    pub elapsed_ms: u64,
+}
+
+pub struct Context<'a> {
+    pub plan: &'a Plan,
+    cancel: &'a AtomicBool,
+    progress: &'a AtomicU8,
+}
+
+impl Context<'_> {
+    pub fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+
+    pub fn progress(&self, percent: u8) {
+        self.progress.fetch_max(percent.min(99), Ordering::Relaxed);
+    }
+}
+
+#[derive(Default)]
+pub struct Report {
+    pub passed: u32,
+    pub metrics: BTreeMap<String, u64>,
+    pub partial: bool,
+}
+
+pub trait Scanner: Send + Sync {
+    fn descriptor(&self) -> Engine;
+    fn run(&self, context: Context<'_>) -> Result<Report, &'static str>;
+}
+
+struct Inventory;
+
+impl Scanner for Inventory {
+    fn descriptor(&self) -> Engine {
+        Engine {
+            id: "inventory".into(),
+            version: env!("CARGO_PKG_VERSION").into(),
+            technologies: vec!["*".into()],
+            capabilities: vec!["inventory".into()],
+            requirements: vec!["local".into()],
+            risk: "readOnly".into(),
+            cpu_percent: 10,
+            memory_mb: 256,
+            timeout_ms: 120_000,
+            parameters: vec!["exclusions".into()],
+            skip: None,
+        }
+    }
+
+    fn run(&self, ctx: Context<'_>) -> Result<Report, &'static str> {
+        let detection = Detector::default()
+            .detect_with_progress(
+                ctx.plan.path.clone(),
+                &ctx.plan.exclusions,
+                ctx.cancel,
+                || ctx.progress(50),
+            )
+            .map_err(|_| "inventory")?;
+        let metrics = detection.inventory_metrics();
+        Ok(Report {
+            partial: metrics["limited"] != 0 || metrics["files"] == 0,
+            metrics,
+            passed: 0,
+        })
+    }
+}

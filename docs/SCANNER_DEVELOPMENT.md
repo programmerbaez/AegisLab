@@ -1,0 +1,40 @@
+# Contrato de motores · Fase 05
+
+El código fuente del contrato es `crates/core/src/audit/mod.rs`. El núcleo no depende de Tauri. Los motores son implementaciones Rust de `Scanner: Send + Sync`, registradas explícitamente en `Orchestrator::new`. No hay descubrimiento de ejecutables, carga de extensiones del proyecto ni comandos arbitrarios. `Inventory` es el único motor distribuido: reutiliza el detector de fase 04, no realiza pruebas de seguridad. `Probe` se compila exclusivamente con `cfg(test)`.
+
+## Declaración y selección
+
+`descriptor(&self) -> Engine` debe ser determinista, rápido y sin E/S. Cada motor declara un `id` estable y único, `version`, tecnologías compatibles, capacidades, requisitos, riesgo, estimaciones de CPU (%) y memoria (MiB), `timeout_ms` positivo y nombres de parámetros. `skip` empieza vacío; lo decide el planificador. No usar parámetros para transportar secretos.
+
+| Perfil IPC | Selección previa a validar requisitos |
+| --- | --- |
+| `quick` | Capacidad `inventory` o `quick` |
+| `full` | Sin `deep` ni `performance` |
+| `deep` | Todo salvo `performance` |
+| `performance` | Solo `performance` |
+| `custom` | Identificadores seleccionados en el catálogo |
+
+La fase 05 solo admite `readOnly`, requisitos locales (`local`) y compatibilidad universal (`*`). No se presupone una tecnología sin evidencia ni se inspecciona el directorio antes de aprobar. Un motor queda fuera por `profile`, `risk`, `requirements`, `technology` o `resources`. Hoy rápida, completa y profunda incluyen el mismo inventario; rendimiento no tiene motor. Nunca se sustituye por una simulación.
+
+## Plan y autorización
+
+1. `plan_audit(projectId, profile, exclusions, engines)` consulta el registro y las preferencias, valida patrones y devuelve un `Plan` con UUID, raíz, exclusiones, perfil, catálogo con motivos de omisión y concurrencia. El inventario aplica los límites de fase 04: 32 niveles, 50 000 entradas, 5 000 carpetas, hasta 512 KiB por archivo de contenido y 32 MiB de lectura total. Respeta `.gitignore` y las exclusiones predeterminadas. No sigue enlaces. La disponibilidad de lectura se comprueba durante la ejecución.
+2. Tras la confirmación explícita del usuario, `approve_audit(planId)` consume el plan guardado en memoria, no una copia enviada por la interfaz. Caduca en 10 minutos y se conservan como máximo 32 planes. Se recalcula la selección y se rechazan cambios del plan, repetición, ausencia de motores elegibles o un proyecto retirado. SQLite comprueba la ruta al crear el trabajo. La aprobación fija el alcance, no congela el contenido del disco.
+3. El UUID del trabajo es distinto del plan. Se admiten hasta 32 trabajos activos, incluidos los que esperan turno. El semáforo FIFO de Tokio da hasta dos plazas; un plan limitado a una ocupa ambas. Las preferencias reducen la concurrencia según el coste estimado por motor. No son cuotas del sistema operativo. Los motores de cada plan se procesan en orden.
+
+## Ejecución cooperativa
+
+`run(&self, context: Context<'_>) -> Result<Report, &'static str>` se ejecuta con `spawn_blocking`. Usar exclusivamente el alcance de `context.plan` y lectores seguros. No escribir en proyectos, acceder a red, iniciar procesos ni interpretar instrucciones de archivos. El contrato no es un sandbox. No incorporar motores dinámicos antes de verificar aislamiento y alcance.
+
+- Consultar `context.cancelled()` antes del trabajo y entre unidades acotadas. `context.progress(0..=99)` comunica trabajo medido, nunca un avance simulado con el reloj. El inventario tiene dos etapas: recorrido y resumen. El orquestador calcula el porcentaje global sobre motores incluidos; 100 % es procesamiento terminado, no éxito.
+- `Report` devuelve `passed`, métricas numéricas por nombre y `partial`. El inventario devuelve `files`, `relevantFiles`, `bytes`, `languages`, `skipped`, `limited` y **cero** pruebas superadas. Las métricas no contienen contenido de archivos. No usar `passed` ni `elapsed_ms` como nombres de métricas adicionales.
+- Para errores, devolver un código estático sin rutas, contenido ni secretos. Un fallo o un pánico recuperable del trabajador se registra por motor y no impide procesar los siguientes. Solo `completed` puede aportar pruebas superadas; `partial`, `failed`, `skipped`, `timedOut` y `cancelled` aportan cero.
+- `cancel_audit(id)` solicita cancelación. El supervisor comprueba señales y plazos en intervalos de hasta 50 ms, descarta resultados tardíos y mantiene reservada la plaza hasta que el hilo sale. Tokio no puede interrumpir por fuerza una llamada bloqueante ya iniciada. Ningún motor debe depender de una espera ilimitada.
+
+## Seguimiento y recuperación
+
+`queued → running → completed | partial | failed | timedOut`. Una cancelación puede finalizar directamente desde la cola o pasar por `cancelling` hasta `cancelled`. `partial` conserva los resultados útiles de una ejecución incompleta. `skipped` es un resultado de motor, no una prueba ejecutada.
+
+Tauri emite `audit-progress` con `{id, state, progress, engine, elapsedMs}`. `list_audits()` proporciona la instantánea persistida que consulta la interfaz, incluidas las últimas 50 ejecuciones terminadas. Los tiempos transcurridos usan reloj monotónico desde el inicio de ejecución; las fechas SQLite incluyen el encolado y el cierre. Se guarda cada resultado antes de continuar. Al reiniciar, los trabajos abiertos pasan a `interrupted` sin reejecutarse. Las exclusiones no se conservan. Véase [DATABASE.md](DATABASE.md).
+
+Antes de registrar un motor, probarlo con fixtures temporales, incluyendo cancelación, tiempo agotado, errores y resultados incompletos. Pruebas del contrato: `cargo test --locked -p aegis-core audit::`.

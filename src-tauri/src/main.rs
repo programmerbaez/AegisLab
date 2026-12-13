@@ -2,7 +2,10 @@
 mod files;
 mod preferences;
 
-use aegis_core::{AppStatus, Detection, Detector, Preferences, Project, Storage, Store};
+use aegis_core::{
+    audit::{Job, Orchestrator, Plan, Profile},
+    AppStatus, Detection, Detector, Preferences, Project, Storage, Store,
+};
 use files::{ensure_private_dir, Files};
 use serde::Serialize;
 use std::{
@@ -13,11 +16,19 @@ use std::{
         Arc,
     },
 };
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 use tracing_subscriber::{filter::Targets, prelude::*};
 
 // Un fallo de apertura no debe abortar Tauri ni crear una base vacía.
-struct Database(Result<Store, aegis_core::AppError>);
+struct Database(Result<Arc<Store>, aegis_core::AppError>);
+
+struct Audits(Result<Arc<Orchestrator>, String>);
+
+impl Audits {
+    fn get(&self) -> Result<&Arc<Orchestrator>, String> {
+        self.0.as_ref().map_err(Clone::clone)
+    }
+}
 
 #[derive(Default)]
 struct Reader {
@@ -36,7 +47,7 @@ impl Reader {
 
 impl Database {
     fn get(&self) -> Result<&Store, String> {
-        self.0.as_ref().map_err(|e| e.to_string())
+        self.0.as_deref().map_err(|e| e.to_string())
     }
 }
 
@@ -201,6 +212,36 @@ fn cancel_detection(reader: State<'_, Reader>) {
 }
 
 #[tauri::command]
+async fn plan_audit(
+    project_id: i64,
+    profile: Profile,
+    exclusions: Vec<String>,
+    engines: Vec<String>,
+    audits: State<'_, Audits>,
+) -> Result<Plan, String> {
+    audits.get()?.plan(project_id, profile, exclusions, engines)
+}
+
+#[tauri::command]
+async fn approve_audit(plan_id: String, audits: State<'_, Audits>) -> Result<String, String> {
+    audits.get()?.approve(&plan_id)
+}
+
+#[tauri::command]
+async fn cancel_audit(id: String, audits: State<'_, Audits>) -> Result<(), String> {
+    audits.get()?.cancel(&id)
+}
+
+#[tauri::command]
+async fn list_audits(
+    store: State<'_, Database>,
+    audits: State<'_, Audits>,
+) -> Result<Vec<Job>, String> {
+    audits.get()?;
+    store.get()?.list_audits().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn backup(store: State<'_, Database>, locations: State<'_, Locations>) -> Result<(), String> {
     let store = store.get()?;
     let prefs = store.load().map_err(|e| e.to_string())?;
@@ -216,6 +257,9 @@ async fn clear_cache(files: State<'_, Files>, reader: State<'_, Reader>) -> Resu
 }
 
 fn shutdown(app: &tauri::AppHandle) {
+    if let Ok(audits) = app.state::<Audits>().get() {
+        audits.cancel_all();
+    }
     app.state::<Reader>().cancel.store(true, Ordering::Relaxed);
     let db = app.state::<Database>();
     let locations = app.state::<Locations>();
@@ -269,6 +313,14 @@ fn main() {
                 documents: paths.document_dir().ok().map(|p| p.join("AegisLab Backups")),
                 recovery,
             });
+            let store = store.map(Arc::new);
+            let handle = app.handle().clone();
+            let audits = store.as_ref().map_err(ToString::to_string).and_then(|db| {
+                Orchestrator::new(db.clone(), move |event| {
+                    let _ = handle.emit("audit-progress", event);
+                }).map(Arc::new).map_err(|e| e.to_string())
+            });
+            app.manage(Audits(audits));
             app.manage(Database(store));
             app.manage(Reader::default());
             tracing::info!("Sesión iniciada");
@@ -278,7 +330,8 @@ fn main() {
             app_status, get_storage, get_preferences, set_preferences,
             reset_preferences, export_preferences, import_preferences,
             get_projects, add_project, update_project, remove_project,
-            detect_project, cancel_detection, backup, clear_cache
+            detect_project, cancel_detection, backup, clear_cache,
+            plan_audit, approve_audit, cancel_audit, list_audits
         ])
         .build(tauri::generate_context!());
     match result {

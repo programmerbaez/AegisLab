@@ -78,6 +78,93 @@ fn migration_rolls_back_data_and_ddl() {
 }
 
 #[test]
+fn restore_v2_migrates_only_the_temporary_copy() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("aegislab.sqlite3");
+    let backup = snapshots::sibling(&path);
+    legacy(&backup);
+    let db = Connection::open(&backup).unwrap();
+    settings::migrate_v1(&db).unwrap();
+    db.execute_batch(database::V2).unwrap();
+    projects::save(&db, None, "Alpha", PROJECT).unwrap();
+    db.execute_batch(
+        "INSERT INTO audits(project_id,status) VALUES(1,'running');
+         INSERT INTO metrics(audit_id,name,value) VALUES(1,'legacy',7);",
+    )
+    .unwrap();
+    drop(db);
+    let original = fs::read(&backup).unwrap();
+    fs::write(&path, b"damaged").unwrap();
+    let store = Store::open(&path).unwrap();
+    assert!(store.recovery().is_some());
+    assert_eq!(fs::read(&backup).unwrap(), original);
+    assert_eq!(store.load().unwrap().theme, Theme::Dark);
+    assert!(store.list_audits().unwrap().is_empty());
+    store
+        .update_project(1, "Beta".into(), PROJECT.into())
+        .unwrap();
+    let db = store.connection().unwrap();
+    assert_eq!(database::version(&db).unwrap(), 3);
+    assert!(db
+        .prepare(
+            "SELECT 1 FROM audits JOIN metrics ON audits.id=metrics.audit_id
+                  WHERE public_id IS NULL AND status='running' AND value=7"
+        )
+        .unwrap()
+        .exists([])
+        .unwrap());
+}
+
+#[test]
+fn v3_rolls_back_partial_alter_table() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("aegislab.sqlite3");
+    legacy(&path);
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch(database::V2).unwrap();
+    db.execute_batch("ALTER TABLE audits ADD COLUMN job_json TEXT")
+        .unwrap();
+    assert!(Store::open(&path).is_err());
+    assert_eq!(database::version(&db).unwrap(), 2);
+    assert!(db.prepare("SELECT public_id FROM audits").is_err());
+}
+
+#[test]
+fn active_audits_protect_only_their_project() {
+    let store = Store::open(Path::new(":memory:")).unwrap();
+    store.add_project("Alpha".into(), PROJECT.into()).unwrap();
+    store
+        .add_project("Beta".into(), format!("{PROJECT}/beta"))
+        .unwrap();
+    let insert = "INSERT INTO audits(project_id,status,public_id,job_json)
+                  VALUES(1,'queued','job-1','{}')";
+    store.connection().unwrap().execute(insert, []).unwrap();
+    assert!(store.connection().unwrap().execute(insert, []).is_err());
+    store.remove_project(2).unwrap();
+    for state in ["queued", "running", "cancelling"] {
+        store
+            .connection()
+            .unwrap()
+            .execute("UPDATE audits SET status=?1", [state])
+            .unwrap();
+        assert!(matches!(
+            store.remove_project(1),
+            Err(AppError::ActiveAudit)
+        ));
+        assert!(matches!(
+            store.update_project(1, "Other".into(), PROJECT.into()),
+            Err(AppError::ActiveAudit)
+        ));
+    }
+    store
+        .connection()
+        .unwrap()
+        .execute("UPDATE audits SET status='interrupted'", [])
+        .unwrap();
+    assert!(store.remove_project(1).unwrap().is_empty());
+}
+
+#[test]
 fn foreign_keys_and_cascade() {
     let db = database::initialize(Path::new(":memory:")).unwrap();
     let insert = "INSERT INTO audits(project_id,status) VALUES(1,'test')";
@@ -227,7 +314,7 @@ fn future_backup_is_not_replaced_or_restored() {
     store.backup().unwrap();
     Connection::open(&backup)
         .unwrap()
-        .execute_batch("PRAGMA user_version=3")
+        .execute_batch("PRAGMA user_version=4")
         .unwrap();
     let original = fs::read(&backup).unwrap();
     assert!(matches!(store.backup(), Err(AppError::Schema)));
@@ -246,7 +333,7 @@ fn locked_and_future_databases_are_not_replaced() {
     let db = Connection::open(&path).unwrap();
     db.execute_batch("BEGIN EXCLUSIVE").unwrap();
     assert!(matches!(Store::open(&path), Err(AppError::Lock)));
-    db.execute_batch("ROLLBACK; PRAGMA user_version=3").unwrap();
+    db.execute_batch("ROLLBACK; PRAGMA user_version=4").unwrap();
     assert!(matches!(Store::open(&path), Err(AppError::Schema)));
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
 }

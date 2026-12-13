@@ -1,4 +1,6 @@
 # Compatibilidad
+Fase 05: `tokio` 1.54.2 (MIT, Rust 1.85+) proporciona el runtime compartido con Tauri, semáforos, temporizadores y trabajadores bloqueantes. `uuid` 1.18.1 (MIT o Apache-2.0, Rust 1.63+) genera identificadores v4 de planes y trabajos sin servicio externo. Ambos ya estaban en `Cargo.lock`, son multiplataforma y pasan a dependencias directas del núcleo. No hay plugins ni paquetes web nuevos.
+
 Fase 03: `rusqlite` 0.32.1 (MIT) usa SQLite integrado (dominio público) y su API `backup`; no requiere instalar SQLite. `tempfile` 3.17.1 (MIT o Apache-2.0, Rust 1.63+) permite nombres exclusivos y publicar copias en el mismo volumen, con soporte macOS y Windows. Tauri reutiliza `serde` y `serde_json` (MIT o Apache-2.0) ya presentes para contratos tipados y exportación. No se añadieron paquetes web ni plugins.
 
 Fase 04: `cap-std` y `cap-fs-ext` 3.4.5 (MIT o Apache-2.0) abren directorios sin seguir enlaces; `ignore` 0.4.23 (Unlicense o MIT) aplica `.gitignore`; `regex` 1.13.2 y `toml` 0.8.23 (MIT o Apache-2.0) leen manifiestos; `libc` 0.2.191 (solo Unix) abre sin bloqueo. Se compilan con el toolchain del proyecto y no añaden paquetes web ni plugins de Tauri.

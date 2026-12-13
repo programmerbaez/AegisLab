@@ -1,4 +1,19 @@
-# Estado — Fase 04
+# Estado — Fase 05
+
+Orquestador Tokio con contrato `Scanner` en Rust, cola acotada a 32 trabajos activos, hasta dos ejecuciones simultáneas según recursos, eventos estructurados, progreso por etapas, cancelación cooperativa, plazos y resultados independientes por motor. Los planes y los trabajos tienen UUID distintos. Solo se encola tras aprobar un plan vigente, de un solo uso, revalidado por el núcleo.
+
+«Nueva auditoría» permite preparar perfiles rápida, completa, profunda, rendimiento y personalizada. El único motor disponible es `inventory`: reutiliza la detección local en modo de lectura, sin ejecutar código ni contabilizar el inventario como pruebas de seguridad. Los tres primeros perfiles coinciden por ahora; rendimiento queda sin motor y no se puede iniciar. Los motores de prueba solo existen en tests automatizados.
+
+«Auditorías activas» muestra estados, progreso, tiempos, métricas y cancelación. SQLite v3 conserva resultados parciales y marca trabajos inconclusos como interrumpidos al reiniciar, sin reanudarlos. El registro bloquea cambios de proyecto durante la ejecución. [Contrato de motores](SCANNER_DEVELOPMENT.md) · [Almacenamiento](DATABASE.md).
+
+## Verificación de fase 05 · macOS Monterey 12.7.6 Intel
+
+- `cargo fmt --all --check`, `cargo test --workspace --locked` (43 pruebas aprobadas), `cargo clippy --workspace --all-targets --locked` y `cargo build --locked -p aegislab --features custom-protocol` correctos. Aviso previo: `workspace.package.authors` sin usar.
+- `npm run lint`, `npm run typecheck`, `npm run build` y `git diff --check` correctos.
+- Fixtures temporales: inventario real con exclusiones, aprobación obligatoria y de un solo uso, rechazo de planes obsoletos o vacíos, concurrencia, cancelación en cola y en ejecución, eventos, tiempo agotado, error y pánico aislados, omisiones, persistencia al reabrir, recuperación parcial, migración y reversión de esquema, restauración de copia v2 y bloqueo de cambios mientras hay trabajos activos.
+- `cargo metadata --offline` para todas las plataformas no pudo descargar `atk` de Linux. No impidió las comprobaciones locales con lockfile. No se probó la nueva pantalla en una sesión gráfica nativa, Windows ni Apple Silicon. Las estimaciones no son cuotas del SO y no hay aislamiento de procesos ni pruebas dinámicas.
+
+## Histórico · Fase 04
 
 Detector universal de proyectos locales implementado en el núcleo Rust. Desde la interfaz se registran, editan, retiran y seleccionan proyectos; retirar uno del registro no borra sus archivos. La detección lee solo la carpeta autorizada y resume lenguajes, tecnologías con evidencia (confirmadas o probables), gestores, manifiestos, archivos de bloqueo, configuraciones, bases de datos, servicios, pruebas, carpetas, Git con rama y commit, tamaño y archivos relevantes. Reconoce proyectos multilenguaje y monorepos, aplica exclusiones por proyecto durante la sesión, respeta `.gitignore` y excluye por defecto `node_modules`, `target`, `vendor`, `dist` y cachés. Usa caché incremental por archivo, límites de profundidad, entradas, carpetas y tamaño, y admite cancelación. Nunca ejecuta scripts, binarios ni comandos del proyecto. [Decisiones de arquitectura](ARCHITECTURE.md).
 

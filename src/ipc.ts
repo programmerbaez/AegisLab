@@ -47,6 +47,30 @@ export const updateProject = (id: number, name: string, path: string) =>
 export const detectProject = (id: number, exclusions: string[]) =>
   invoke<Detection>('detect_project', { id, exclusions });
 export const cancelDetection = () => invoke<void>('cancel_detection');
+export type Profile = 'quick' | 'full' | 'deep' | 'performance' | 'custom';
+interface Engine {
+  id: string; version: string; technologies: string[]; capabilities: string[]; requirements: string[];
+  risk: string; cpuPercent: number; memoryMb: number; timeoutMs: number; parameters: string[];
+  skip: 'profile' | 'resources' | 'requirements' | 'risk' | 'technology' | null;
+}
+export interface Plan {
+  id: string; projectId: number; project: string; path: string; profile: Profile;
+  exclusions: string[]; engines: Engine[]; concurrency: number;
+}
+type State = 'queued' | 'running' | 'cancelling' | 'cancelled' | 'completed' | 'partial' |
+  'failed' | 'timedOut' | 'skipped' | 'interrupted';
+interface Outcome {
+  engine: string; state: State; passed: number; metrics: Record<string, number>;
+  error: string | null; elapsedMs: number;
+}
+export interface Job {
+  id: string; plan: Plan; state: State; progress: number; elapsedMs: number; results: Outcome[];
+}
+export const planAudit = (projectId: number, profile: Profile, exclusions: string[], engines: string[]) =>
+  invoke<Plan>('plan_audit', { projectId, profile, exclusions, engines });
+export const approveAudit = (planId: string) => invoke<string>('approve_audit', { planId });
+export const listAudits = () => invoke<Job[]>('list_audits');
+export const cancelAudit = (id: string) => invoke<void>('cancel_audit', { id });
 export const removeProject = (id: number) => invoke<Project[]>('remove_project', { id });
 export const getStorage = () => invoke<{ local: string; documents: string | null; recovery: string | null }>('get_storage');
 export const backup = () => invoke<void>('backup');

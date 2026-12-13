@@ -2,7 +2,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNod
 import { isTauri } from '@tauri-apps/api/core';
 import {
   Activity, ArrowLeft, ArrowUpRight, Bell, Boxes, BrainCircuit, ChartNoAxesCombined,
-  ChevronRight, CircleCheck, ClipboardList, CodeXml, Cpu, Database,
+  ChevronRight, CircleCheck, CodeXml, Cpu, Database,
   FileText, Folder, FolderKanban, History, House, KeyRound, Laptop, LockKeyhole,
   Network, PanelLeft, Pencil, Plus, Puzzle, Radar, RefreshCw, ScanLine, Settings, SlidersHorizontal,
   ShieldAlert, Shuffle, Trash2, X, type LucideIcon,
@@ -13,6 +13,7 @@ import {
   cancelDetection, detectProject, updateProject, type AppStatus, type Detection, type Preferences, type Project,
 } from './ipc';
 import { DetectionResults } from './DetectionResults';
+import { Audits, NewAudit } from './Audits';
 import { Labels, translate, type Label } from './labels';
 import { Recovery, SettingsPanel, Setup, themes, type Operation, type StorageInfo } from './Preferences';
 
@@ -33,7 +34,7 @@ const groups = [
   ]],
 ] as const;
 type Page = typeof groups[number][1][number][0] | 'Configuración';
-const available = (page: Page) => ['Inicio', 'Proyectos', 'Configuración'].includes(page);
+const available = (page: Page) => ['Inicio', 'Proyectos', 'Nueva auditoría', 'Auditorías activas', 'Configuración'].includes(page);
 type Popup = 'Registrar proyecto' | 'Notificaciones' | Operation |
   { action: 'Editar proyecto' | '¿Quitar proyecto?' | 'Exclusiones'; project: Project };
 type Reading = 'Detectando…' | 'Detección cancelada.' | 'Exclusiones actualizadas. Vuelve a detectar para ver los resultados.' |
@@ -127,7 +128,7 @@ function ComponentState({ status, loading }: { status: AppStatus | null; loading
     [Laptop, 'Interfaz', 'Disponible', true],
     [Cpu, 'Núcleo Rust', status ? 'Conectado' : unknown, !!status],
     [Database, 'SQLite', status ? (status.databaseReady ? 'Activo' : 'No disponible') : unknown, !!status?.databaseReady],
-    [Radar, 'Auditorías', 'No disponible', false],
+    [Radar, 'Auditorías', status ? 'Solo inventario' : unknown, false],
   ];
   return <section className="panel">
     <h2 className="panel-title"><Activity />{t('Estado de componentes')}</h2>
@@ -146,7 +147,7 @@ function Dashboard({ open, navigate, projects, children, busy }: {
   const t = useContext(Labels);
   const shortcuts: [Page, LucideIcon, Label][] = [
     ['Proyectos', Folder, projects.length ? 'Ver registro' : 'Gestionar proyectos'],
-    ['Nueva auditoría', ScanLine, 'No disponible'],
+    ['Nueva auditoría', ScanLine, desktop ? 'Preparar plan' : 'Solo escritorio'],
     ['Configuración', Settings, 'Editar preferencias'],
   ];
   return <>
@@ -176,12 +177,13 @@ function Dashboard({ open, navigate, projects, children, busy }: {
     </section>
     <div className="overview">
       <section className="panel flex flex-col">
-        <h2 className="panel-title"><History />{t('Últimas auditorías')}</h2>
-        <div className="empty">
-          <ClipboardList />
-          <h3>{t('Sin auditorías para mostrar')}</h3>
-          <p>{t('Las auditorías aún no están disponibles.')}</p>
+        <div className="panel-title flex-wrap">
+          <h2 className="flex items-center gap-2"><History />{t('Últimas auditorías')}</h2>
+          <button className="secondary ml-auto" onClick={() => navigate('Auditorías activas')}>
+            {t('Auditorías activas')}<ChevronRight />
+          </button>
         </div>
+        <Audits compact />
       </section>
       {children}
     </div>
@@ -434,7 +436,16 @@ export default function App() {
             </button>}
             {page === 'Inicio' ? <Dashboard open={open} navigate={navigate} projects={projects} busy={saving || running}>
               <ComponentState status={status} loading={loading} />
-            </Dashboard> : page === 'Proyectos' ? selected ? <>
+            </Dashboard> : page === 'Nueva auditoría' ? <NewAudit projects={projects} exclusions={exclusions}
+              navigate={navigate} busy={running || saving}
+              edit={(project, source) => open({ action: 'Exclusiones', project }, source)} />
+            : page === 'Auditorías activas' ? <>
+              <div className="flex items-center justify-between flex-wrap gap-3">
+                <h1>{t(page)}</h1>
+                <button className="primary" onClick={() => navigate('Nueva auditoría')}><Plus />{t('Nueva auditoría')}</button>
+              </div>
+              <Audits />
+            </> : page === 'Proyectos' ? selected ? <>
               <div className="flex flex-wrap gap-3 justify-between">
                 <button className="secondary" disabled={running} onClick={() => { setSelected(null); setReading('Detectando…'); navigate('Proyectos'); }}>
                   <ArrowLeft />{t('Proyectos')}
@@ -510,7 +521,7 @@ export default function App() {
           const patterns = String(new FormData(e.currentTarget).get('patterns')).split('\n').filter(line => line.trim());
           if (patterns.join('\n') !== (exclusions[popup.project.id] ?? []).join('\n')) {
             setExclusions({ ...exclusions, [popup.project.id]: patterns });
-            if (selected) setReading('Exclusiones actualizadas. Vuelve a detectar para ver los resultados.');
+            if (selected?.id === popup.project.id) setReading('Exclusiones actualizadas. Vuelve a detectar para ver los resultados.');
           }
           close();
         }}>
@@ -525,7 +536,7 @@ export default function App() {
             <button className="primary">{t('Guardar cambios')}</button>
           </div>
         </form> : <>
-          <p>{t('Se quitará del registro:')} <strong>{popup.project.name}</strong>. {t('No se eliminarán archivos.')}</p>
+          <p>{t('Se quitará del registro:')} <strong>{popup.project.name}</strong>. {t('Se borrará su historial de auditorías, no los archivos del proyecto.')}</p>
           <div className="actions mt-5">
             <button className="secondary" data-first onClick={close}>{t('Cancelar')}</button>
             <button className="primary danger" disabled={saving} onClick={() => void updateProjects()}>{t('Quitar proyecto')}</button>

@@ -33,6 +33,8 @@ pub enum AppError {
     Duplicate,
     #[error("El proyecto no existe")]
     Missing,
+    #[error("Espera a que terminen las auditorías del proyecto antes de editarlo o eliminarlo")]
+    ActiveAudit,
 }
 
 impl From<rusqlite::Error> for AppError {
@@ -61,7 +63,7 @@ const V1: &str = "
     CREATE TABLE preferences(id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL);
     PRAGMA user_version=1;";
 
-const V2: &str = "
+pub(crate) const V2: &str = "
     CREATE TABLE projects(
         id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
         path TEXT NOT NULL, path_key TEXT NOT NULL UNIQUE);
@@ -81,9 +83,18 @@ const V2: &str = "
         name TEXT NOT NULL, value REAL NOT NULL);
     PRAGMA user_version=2;";
 
+const V3: &str = "
+    ALTER TABLE audits ADD COLUMN public_id TEXT;
+    ALTER TABLE audits ADD COLUMN job_json TEXT CHECK ((public_id IS NULL) = (job_json IS NULL));
+    CREATE UNIQUE INDEX audits_public_id ON audits(public_id);
+    CREATE VIEW active_audits AS
+        SELECT id, project_id, job_json FROM audits
+        WHERE public_id IS NOT NULL AND status IN ('queued','running','cancelling');
+    PRAGMA user_version=3;";
+
 pub(crate) fn version(conn: &Connection) -> Result<i64, AppError> {
     let version = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    if !(0..=2).contains(&version) {
+    if !(0..=3).contains(&version) {
         return Err(AppError::Schema);
     }
     Ok(version)
@@ -119,6 +130,11 @@ pub(crate) fn initialize(path: &Path) -> Result<Connection, AppError> {
         settings::migrate_v1(&tx)?;
         tx.execute_batch(V2)?;
     }
+    if version < 3 {
+        tx.execute_batch(V3)?;
+    }
+    tx.prepare("SELECT id, project_id, job_json FROM active_audits")
+        .map_err(|_| AppError::Schema)?;
     if tx.query_row(
         "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN
         ('preferences','projects','audits','engines','findings','evidence','metrics')",
@@ -158,7 +174,7 @@ impl Store {
         })
     }
 
-    fn connection(&self) -> Result<MutexGuard<'_, Connection>, AppError> {
+    pub(crate) fn connection(&self) -> Result<MutexGuard<'_, Connection>, AppError> {
         self.conn.lock().map_err(|_| AppError::Lock)
     }
 
@@ -177,17 +193,26 @@ impl Store {
     }
     fn edit_projects(
         &self,
+        id: Option<i64>,
         edit: impl FnOnce(&Connection) -> Result<(), AppError>,
     ) -> Result<Vec<Project>, AppError> {
         let mut conn = self.connection()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some(id) = id {
+            if tx
+                .prepare("SELECT 1 FROM active_audits WHERE project_id=?1")?
+                .exists([id])?
+            {
+                return Err(AppError::ActiveAudit);
+            }
+        }
         edit(&tx)?;
         let projects = projects::list(&tx)?;
         tx.commit()?;
         Ok(projects)
     }
     pub fn add_project(&self, name: String, path: String) -> Result<Vec<Project>, AppError> {
-        self.edit_projects(|conn| projects::save(conn, None, &name, &path))
+        self.edit_projects(None, |conn| projects::save(conn, None, &name, &path))
     }
     pub fn update_project(
         &self,
@@ -195,13 +220,15 @@ impl Store {
         name: String,
         path: String,
     ) -> Result<Vec<Project>, AppError> {
-        self.edit_projects(|conn| projects::save(conn, Some(id), &name, &path))
+        self.edit_projects(Some(id), |conn| {
+            projects::save(conn, Some(id), &name, &path)
+        })
     }
     pub(crate) fn project_path(&self, id: i64) -> Result<String, AppError> {
         projects::registered_path(&*self.connection()?, id)
     }
     pub fn remove_project(&self, id: i64) -> Result<Vec<Project>, AppError> {
-        self.edit_projects(|conn| projects::remove(conn, id))
+        self.edit_projects(Some(id), |conn| projects::remove(conn, id))
     }
     pub fn backup(&self) -> Result<(), AppError> {
         self.backup_to(&snapshots::sibling(&self.path))

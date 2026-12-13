@@ -56,6 +56,17 @@ impl Detector {
         exclusions: &[String],
         cancel: &AtomicBool,
     ) -> Result<Detection, String> {
+        let root = store.project_path(id).map_err(|e| e.to_string())?;
+        self.detect_with_progress(root, exclusions, cancel, || {})
+    }
+
+    pub(crate) fn detect_with_progress(
+        &mut self,
+        root: String,
+        exclusions: &[String],
+        cancel: &AtomicBool,
+        scanned: impl FnOnce(),
+    ) -> Result<Detection, String> {
         if exclusions.len() > 64
             || exclusions
                 .iter()
@@ -63,7 +74,6 @@ impl Detector {
         {
             return Err("Exclusiones no válidas".into());
         }
-        let root = store.project_path(id).map_err(|e| e.to_string())?;
         let empty = HashMap::new();
         let previous = if self.root == root {
             &self.files
@@ -71,10 +81,24 @@ impl Detector {
             &empty
         };
         let scan = walk::scan(Path::new(&root), exclusions, cancel, previous)?;
+        scanned();
         let result = summarize(&scan, cancel)?;
         self.root = root;
         self.files = scan.files;
         Ok(result)
+    }
+}
+
+impl Detection {
+    pub(crate) fn inventory_metrics(&self) -> BTreeMap<String, u64> {
+        BTreeMap::from([
+            ("files".into(), self.file_count as u64),
+            ("relevantFiles".into(), self.relevant_files as u64),
+            ("bytes".into(), self.total_bytes),
+            ("languages".into(), self.languages.len() as u64),
+            ("skipped".into(), self.skipped as u64),
+            ("limited".into(), self.limited as u64),
+        ])
     }
 }
 
