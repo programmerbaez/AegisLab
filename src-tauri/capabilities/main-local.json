@@ -1,0 +1,10 @@
+{
+  "identifier": "main-local",
+  "description": "Ventana local principal; sin acceso a plugins de archivos o shell.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default"
+  ]
+}

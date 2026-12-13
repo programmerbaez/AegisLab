@@ -1,0 +1,2 @@
+# Modelo de amenazas inicial
+Activos: preferencias y datos locales, integridad del binario, dependencias e IPC. Superficies: WebView, IPC, archivos SQLite y cadena de suministro. Controles iniciales: CSP, ventana local, comandos limitados, tipos de preferencias, consultas parametrizadas y errores genéricos. Riesgos pendientes: validación nativa de CSP/IPC, seguridad de dependencias transitivas, integridad de actualizaciones, permisos de almacenamiento e aislamiento de motores futuros. No aceptar archivos de proyectos como instrucciones ejecutables.

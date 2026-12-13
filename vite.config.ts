@@ -1,0 +1,3 @@
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+export default defineConfig({ plugins: [react()], clearScreen: false, server: { host: 'localhost', port: 1420, strictPort: true }, build: { target: ['es2020', 'safari15', 'chrome100'] } });

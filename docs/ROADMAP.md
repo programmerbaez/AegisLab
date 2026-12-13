@@ -1,0 +1,23 @@
+# Roadmap
+01. Arquitectura (implementación inicial, validación pendiente)
+02. Interfaz profesional
+03. Persistencia avanzada y asistente
+04. Detector universal
+05. Orquestador
+06. Sandbox y alcance
+07. SAST
+08. Secretos y configuración
+09. SCA
+10. DAST local
+11. Autenticación y permisos
+12. API
+13. Bases de datos
+14. Fuzzing
+15. Rendimiento
+16. Escritorio
+17. Integraciones
+18. IA opcional
+19. Informes
+20. Regresiones y CI/CD
+21. Autoauditoría
+22. Distribución
