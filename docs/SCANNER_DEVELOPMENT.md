@@ -1,6 +1,20 @@
-# Contrato de motores · Fase 06
+# Contrato de motores · Fase 07 parcial
 
-El código fuente del contrato es `crates/core/src/audit/mod.rs`. El núcleo no depende de Tauri. Los motores son implementaciones Rust de `Scanner: Send + Sync`, registradas explícitamente en `Orchestrator::new`. No hay descubrimiento de ejecutables, carga de extensiones del proyecto ni comandos arbitrarios. `Inventory` es el único motor distribuido: reutiliza el detector de fase 04, no realiza pruebas de seguridad. `Probe` se compila exclusivamente con `cfg(test)`.
+El código fuente del contrato es `crates/core/src/audit/mod.rs`. El núcleo no depende de Tauri. Los motores son implementaciones Rust de `Scanner: Send + Sync`, registradas explícitamente en `Orchestrator::new`. No hay descubrimiento de ejecutables, carga de extensiones del proyecto ni comandos arbitrarios. Se distribuyen `inventory` y `quality`. `Probe` se compila exclusivamente con `cfg(test)`.
+
+## Revisión de calidad
+
+En «Código fuente → Nueva auditoría» elegir Completa, Profunda o Personalizada con `quality`, revisar exclusiones y aprobar el plan. Rápida solo incluye inventario. La revisión no acredita seguridad: `passed` siempre es cero.
+
+En `crates/core/src/quality.rs`, `language` selecciona por extensión. Para ampliar el catálogo, definir una `Rule` con ID estable, tecnologías, gravedad, confianza, CWE opcional, descripción, evidencia fija, causa y recomendación. Conectar su reconocimiento en `analyze` y añadir controles positivo y negativo a `rule_pairs`. No guardar texto de entrada. Los siete identificadores actuales no tienen CWE asignada:
+
+- `quality.todo`: confirma únicamente el texto TODO/FIXME tras un delimitador. No confirma que una tarea siga pendiente.
+- `quality.rust.placeholder`, `quality.swift.discard`, `quality.python.except-pass`: implementación pendiente o tratamiento de errores por revisar.
+- `quality.empty-catch`: Swift, PHP, JS y TS. `quality.debugger`: JS y TS. `quality.laravel.dd`: posible auxiliar de depuración en PHP, no demuestra instalación de Laravel.
+
+Salvo el marcador, son heurísticas. No hay AST, resolución de símbolos, flujo de datos ni análisis entre archivos. Literales complejos, comentarios anidados, plantillas, macros, formatos multilínea y código generado pueden causar falsos positivos o negativos. Los pares de prueba no estiman precisión en proyectos reales.
+
+Se reaplican `.gitignore` y exclusiones en cada recorrido; no se lee `.env*`. La reutilización depende de identidad de raíz, ruta y sello de metadatos, no de un hash de contenido. Si los metadatos no distinguen un cambio, limpiar caché y repetir. `files` incluye `reused`. Por motor: 512 KiB por archivo, 32 MiB de lecturas; `quality` conserva hasta 100 observaciones en orden de recorrido y las ordena por archivo y línea para mostrarlas. Con truncamiento, texto ilegible o sin archivos compatibles el resultado es parcial.
 
 ## Declaración y selección
 

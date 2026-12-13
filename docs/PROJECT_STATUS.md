@@ -1,4 +1,16 @@
-# Estado — Fase 06
+# Estado — Fase 07 parcial
+
+«Código fuente» muestra las observaciones de `quality`, motor Rust de lectura local para calidad y mantenimiento. Siete reglas léxicas con pares de prueba en Rust, Swift, PHP (incluido un indicio de Laravel), JavaScript, TypeScript y Python. Incluye exclusiones, caché incremental en memoria, cancelación cooperativa, historial y distinción entre marcador textual y heurísticas. [Uso y límites](SCANNER_DEVELOPMENT.md).
+
+No es un SAST de seguridad completo. No implementa búsqueda de vulnerabilidades, análisis de memoria o concurrencia, seguimiento de recursos ni Tree-sitter. Las pruebas sintéticas no miden precisión en aplicaciones reales.
+
+## Verificación de fase 07 · macOS Monterey Intel
+
+- `cargo test --workspace --locked`: 62 pruebas aprobadas en tres suites. Incluyen reglas, persistencia sin extractos, perfiles, cambios de archivos, cancelación, exclusiones, limpieza y truncamiento.
+- `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked`, `npm run lint`, `npm run typecheck`, `npm run build`, `cargo build --locked -p aegislab --features custom-protocol` y `git diff --check` correctos. Aviso previo por `workspace.package.authors`.
+- Sin ejecución gráfica nativa, Windows ni Apple Silicon en esta fase. Sin nuevos paquetes ni cambios en los lockfiles.
+
+## Histórico · Fase 06
 
 Inventario estático de lectura con alcance por descriptor, identidad revalidada al aprobar y ejecutar, control cooperativo de CPU, memoria y duración y parada global persistente. Copias internas privadas y acotadas en macOS. Políticas de destinos, redirecciones, proxies y supervisión de hijos sin transporte ni lanzador. No se autorizan pruebas dinámicas, ofensivas ni procesos externos. [Seguridad](SECURITY_MODEL.md) · [Amenazas](THREAT_MODEL.md).
 

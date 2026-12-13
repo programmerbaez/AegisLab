@@ -37,6 +37,7 @@ impl Queue {
 
 pub struct Orchestrator {
     store: Arc<Store>,
+    source: Arc<SourceCache>,
     pub(super) engines: Vec<Arc<dyn Scanner>>,
     queue: Mutex<Queue>,
     manual_cancel: AtomicBool,
@@ -70,10 +71,12 @@ impl Orchestrator {
         emit: impl Fn(Event) + Send + Sync + 'static,
     ) -> Result<Self, AppError> {
         store.recover_audits()?;
+        let source = Arc::new(SourceCache::default());
         let stopped = !matches!(fs::symlink_metadata(store.stop_marker()), Err(e) if e.kind()==io::ErrorKind::NotFound);
         Ok(Self {
             store,
-            engines: vec![Arc::new(Inventory)],
+            engines: vec![Arc::new(Inventory), source.clone()],
+            source,
             queue: Mutex::new(Queue {
                 stopped,
                 ..Queue::default()
@@ -82,6 +85,10 @@ impl Orchestrator {
             slots: Arc::new(Semaphore::new(SLOTS as usize)),
             emit: Box::new(emit),
         })
+    }
+
+    pub fn clear_source_cache(&self) {
+        self.source.clear();
     }
 
     pub fn plan(
@@ -382,6 +389,7 @@ impl Orchestrator {
         for (index, scanner) in self.engines.iter().enumerate() {
             let desc = job.plan.engines[index].clone();
             let mut result = Outcome {
+                findings: vec![],
                 engine: desc.id.clone(),
                 state: State::Skipped,
                 passed: 0,
@@ -456,6 +464,7 @@ impl Orchestrator {
                                 State::Completed
                             };
                             result.metrics = report.metrics;
+                            result.findings = report.findings;
                             if !report.partial {
                                 result.passed = report.passed;
                             }

@@ -1,5 +1,6 @@
 mod scope;
 use super::rules::{classify, needs_content, Facts};
+use crate::quality::{self, Finding};
 use cap_fs_ext::{DirExt, FollowSymlinks, MetadataExt, OpenOptionsFollowExt, OsMetadataExt};
 use cap_std::{
     fs::{Dir, File, Metadata, OpenOptions},
@@ -11,6 +12,7 @@ use std::{
     collections::HashMap,
     io::{self, Read},
     sync::atomic::{AtomicBool, Ordering},
+    sync::{Arc, Mutex},
 };
 
 const MAX_DEPTH: usize = 32;
@@ -18,6 +20,7 @@ const MAX_ENTRIES: usize = 50_000;
 const MAX_FOLDERS: usize = 5_000;
 const MAX_FILE: u64 = 512 * 1024;
 const MAX_TOTAL: u64 = 32 * 1024 * 1024;
+const MAX_FINDINGS: usize = 100;
 const ROOT_ERROR: &str = "No se puede abrir el directorio autorizado de forma segura.";
 const FILTER_ERROR: &str = "Patrones de exclusión no válidos.";
 
@@ -174,7 +177,66 @@ fn regular(dir: &Dir, name: &str, m: &Metadata) -> Option<(File, Stamp)> {
     Some((file, stamp))
 }
 
+#[derive(Default)]
+struct SourceFiles {
+    root: Option<(u64, u64)>,
+    files: HashMap<String, (Stamp, Vec<Finding>)>,
+}
+
+#[derive(Default)]
+pub(crate) struct SourceCache(Mutex<Arc<SourceFiles>>);
+
+#[derive(Default)]
+pub(crate) struct SourceSummary {
+    pub files: usize,
+    pub reused: usize,
+    pub limited: bool,
+    pub findings: Vec<Finding>,
+}
+
+struct SourcePass {
+    previous: Arc<SourceFiles>,
+    next: SourceFiles,
+    summary: SourceSummary,
+}
+
+impl SourceCache {
+    pub(crate) fn clear(&self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Arc::default();
+    }
+
+    pub(crate) fn analyze(
+        &self,
+        root: &Scope,
+        exclusions: &[String],
+        cancel: &AtomicBool,
+    ) -> Result<SourceSummary, String> {
+        let previous = self.0.lock().map_err(|_| ROOT_ERROR)?.clone();
+        let mut pass = SourcePass {
+            previous,
+            next: SourceFiles {
+                root: Some(root.identity()),
+                ..SourceFiles::default()
+            },
+            summary: SourceSummary::default(),
+        };
+        let scan = traverse(root, exclusions, cancel, &HashMap::new(), Some(&mut pass))?;
+        pass.summary.limited |= scan.limited;
+        pass.summary
+            .findings
+            .sort_by(|a, b| (&a.file, a.line, &a.id).cmp(&(&b.file, b.line, &b.id)));
+        check(cancel)?;
+        let mut cache = self.0.lock().map_err(|_| ROOT_ERROR)?;
+        // Una limpieza o un recorrido concurrente invalidan esta publicación.
+        if Arc::ptr_eq(&cache, &pass.previous) {
+            *cache = Arc::new(pass.next);
+        }
+        Ok(pass.summary)
+    }
+}
+
 struct Walker<'a> {
+    source: Option<&'a mut SourcePass>,
     cancel: &'a AtomicBool,
     previous: &'a HashMap<String, Cached>,
     user: Gitignore,
@@ -191,6 +253,16 @@ pub(super) fn scan(
     cancel: &AtomicBool,
     previous: &HashMap<String, Cached>,
 ) -> Result<Scan, String> {
+    traverse(root, exclusions, cancel, previous, None)
+}
+
+fn traverse(
+    root: &Scope,
+    exclusions: &[String],
+    cancel: &AtomicBool,
+    previous: &HashMap<String, Cached>,
+    source: Option<&mut SourcePass>,
+) -> Result<Scan, String> {
     check(cancel)?;
     let mut user = GitignoreBuilder::new(".");
     if exclusions.len() > 64 {
@@ -204,6 +276,7 @@ pub(super) fn scan(
         user.add_line(None, line).map_err(|_| FILTER_ERROR)?;
     }
     let mut walker = Walker {
+        source,
         cancel,
         previous,
         user: user.build().map_err(|_| FILTER_ERROR)?,
@@ -351,6 +424,7 @@ impl Walker<'_> {
             Ok(entries) => entries,
             Err(_) if depth == 0 => return Err(ROOT_ERROR.into()),
             Err(_) => {
+                self.result.limited |= self.source.is_some();
                 self.result.skipped += 1;
                 return Ok(());
             }
@@ -360,7 +434,9 @@ impl Walker<'_> {
             return Ok(());
         }
         if depth == 0 {
-            self.git(dir);
+            if self.source.is_none() {
+                self.git(dir);
+            }
         } else {
             self.result
                 .folders
@@ -374,6 +450,7 @@ impl Walker<'_> {
             }
             self.entries += 1;
             let Some(name) = entry.ok().and_then(|e| e.file_name().into_string().ok()) else {
+                self.result.limited |= self.source.is_some();
                 self.result.skipped += 1;
                 continue;
             };
@@ -387,6 +464,7 @@ impl Walker<'_> {
             }
             let path = format!("{prefix}{name}");
             let Ok(meta) = dir.symlink_metadata(&name) else {
+                self.result.limited |= self.source.is_some();
                 self.result.skipped += 1;
                 continue;
             };
@@ -400,15 +478,61 @@ impl Walker<'_> {
                 } else if let Some(child) = child_dir(dir, &name) {
                     self.visit(&child, &format!("{path}/"), depth + 1)?;
                 } else {
+                    self.result.limited |= self.source.is_some();
                     self.result.skipped += 1;
                 }
+            } else if self.source.is_some()
+                && (name.to_ascii_lowercase().starts_with(".env") || !quality::supports(&path))
+            {
+                continue;
             } else if let Some((file, stamp)) = regular(dir, &name, &meta) {
-                self.record(path, &name, file, stamp);
+                if let Some(pass) = self.source.take() {
+                    self.source_file(pass, path, file, stamp)?;
+                    self.source = Some(pass);
+                } else {
+                    self.record(path, &name, file, stamp);
+                }
             } else {
+                self.result.limited |= self.source.is_some();
                 self.result.skipped += 1;
             }
         }
         self.ignores.truncate(levels);
+        Ok(())
+    }
+
+    fn source_file(
+        &mut self,
+        pass: &mut SourcePass,
+        path: String,
+        file: File,
+        stamp: Stamp,
+    ) -> Result<(), String> {
+        let hit = pass
+            .previous
+            .files
+            .get(&path)
+            .filter(|(old, _)| pass.previous.root == pass.next.root && old == &stamp);
+        let reused = hit.is_some();
+        let mut findings = if let Some((_, cached)) = hit {
+            cached.clone()
+        } else {
+            let Some(text) = self.text(file, &stamp, MAX_FILE) else {
+                self.result.limited = true;
+                return Ok(());
+            };
+            quality::analyze(&path, &text, self.cancel)?
+        };
+        pass.summary.files += 1;
+        pass.summary.reused += usize::from(reused);
+        let remaining = MAX_FINDINGS - pass.summary.findings.len();
+        if findings.len() > remaining {
+            pass.summary.limited = true;
+            findings.truncate(remaining);
+        } else {
+            pass.next.files.insert(path, (stamp, findings.clone()));
+        }
+        pass.summary.findings.extend(findings);
         Ok(())
     }
 
@@ -537,6 +661,27 @@ mod tests {
         let root = tmp.path().canonicalize().unwrap().join("project");
         fs::create_dir(&root).unwrap();
         (tmp, root)
+    }
+
+    #[test]
+    fn source_cache_does_not_override_exclusions_or_cancellation() {
+        let (_tmp, root) = fixture();
+        let scope = Scope::open(&root).unwrap();
+        let cache = SourceCache::default();
+        let cancel = AtomicBool::new(false);
+        fs::write(root.join("a.rs"), "// TODO: pending").unwrap();
+        fs::write(root.join(".env.rs"), "// TODO: private").unwrap();
+        let first = cache.analyze(&scope, &[], &cancel).unwrap();
+        assert_eq!((first.files, first.findings.len()), (1, 1));
+        cancel.store(true, Ordering::Relaxed);
+        assert!(cache.analyze(&scope, &[], &cancel).is_err());
+        cancel.store(false, Ordering::Relaxed);
+        assert_eq!(cache.analyze(&scope, &[], &cancel).unwrap().reused, 1);
+        let filtered = cache.analyze(&scope, &["a.rs".into()], &cancel).unwrap();
+        assert_eq!((filtered.files, filtered.findings.len()), (0, 0));
+        assert_eq!(cache.analyze(&scope, &[], &cancel).unwrap().reused, 0);
+        fs::write(root.join(".gitignore"), "a.rs\n").unwrap();
+        assert_eq!(cache.analyze(&scope, &[], &cancel).unwrap().files, 0);
     }
 
     fn run(root: &Path) -> Scan {
@@ -779,6 +924,7 @@ mod tests {
         fs::write(root.join("package.json"), "{}").unwrap();
         let dir = Scope::open(&root).unwrap().dir;
         let mut walker = Walker {
+            source: None,
             cancel: &AtomicBool::new(false),
             previous: &HashMap::new(),
             user: GitignoreBuilder::new(".").build().unwrap(),

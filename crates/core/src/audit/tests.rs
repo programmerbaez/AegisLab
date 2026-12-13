@@ -93,6 +93,81 @@ fn approved_inventory_is_single_use_and_survives_reopen() {
 }
 
 #[test]
+fn quality_respects_scope_reuses_results_and_never_persists_source() {
+    run(async {
+        let (tmp, store, project) = fixture();
+        let root = tmp.path().join("project");
+        fs::write(
+            root.join("main.rs"),
+            "// TODO: private-marker\nfn pending() { todo!(); }\n",
+        )
+        .unwrap();
+        fs::write(root.join("ignored.rs"), "// TODO: ignored").unwrap();
+        fs::write(root.join(".gitignore"), "ignored.rs\n").unwrap();
+        fs::write(root.join("ignore.js"), "// TODO: excluded").unwrap();
+        let worker = Arc::new(Orchestrator::new(store.clone(), |_| {}).unwrap());
+        let start = || {
+            let plan = worker
+                .plan(
+                    project,
+                    Profile::Custom,
+                    vec!["ignore.js".into()],
+                    vec!["quality".into()],
+                )
+                .unwrap();
+            worker.approve(&plan.id).unwrap()
+        };
+        for reused in [0, 1] {
+            let job = wait(&store, &start(), State::Completed).await;
+            let report = job.results.iter().find(|r| r.engine == "quality").unwrap();
+            assert_eq!(report.passed, 0);
+            assert_eq!(report.metrics["files"], 1);
+            assert_eq!(report.metrics["reused"], reused);
+            assert_eq!(report.findings.len(), 2);
+            assert!(report.findings.iter().all(|f| f.file == "main.rs"));
+            assert!(report.findings[0].confirmed);
+            assert!(!report.findings[1].confirmed);
+            assert_eq!(report.findings[1].line, 2);
+            assert!(!serde_json::to_string(&job)
+                .unwrap()
+                .contains("private-marker"));
+        }
+        fs::write(root.join("main.rs"), "fn done() {}\n").unwrap();
+        let changed = wait(&store, &start(), State::Completed).await;
+        assert_eq!(changed.results[1].metrics["reused"], 0);
+        assert!(changed.results[1].findings.is_empty());
+        worker.clear_source_cache();
+        let cleared = wait(&store, &start(), State::Completed).await;
+        assert_eq!(cleared.results[1].metrics["reused"], 0);
+        fs::write(root.join("main.rs"), [0, 1, 2]).unwrap();
+        let incomplete = wait(&store, &start(), State::Partial).await;
+        assert_eq!(incomplete.results[1].metrics["limited"], 1);
+    });
+}
+
+#[test]
+fn quality_is_opt_in_for_custom_and_bounded_for_full() {
+    run(async {
+        let (tmp, store, project) = fixture();
+        fs::write(
+            tmp.path().join("project/main.rs"),
+            "// TODO: pending\n".repeat(110),
+        )
+        .unwrap();
+        let worker = Arc::new(Orchestrator::new(store.clone(), |_| {}).unwrap());
+        for profile in [Profile::Quick, Profile::Custom, Profile::Performance] {
+            let plan = worker.plan(project, profile, vec![], vec![]).unwrap();
+            assert_eq!(plan.engines[1].skip.as_deref(), Some("profile"));
+        }
+        let plan = worker.plan(project, Profile::Full, vec![], vec![]).unwrap();
+        let job = wait(&store, &worker.approve(&plan.id).unwrap(), State::Partial).await;
+        assert_eq!(job.results[1].findings.len(), 100);
+        assert_eq!(job.results[1].metrics["limited"], 1);
+        assert_eq!(job.results[1].passed, 0);
+    });
+}
+
+#[test]
 fn stale_empty_or_unapproved_plans_cannot_run() {
     run(async {
         let (_tmp, store, project) = fixture();
@@ -306,6 +381,7 @@ fn recovery_keeps_completed_engines_without_restarting() {
         progress: 50,
         elapsed_ms: 12,
         results: vec![Outcome {
+            findings: vec![],
             engine: "first".into(),
             state: State::Completed,
             metrics: BTreeMap::new(),

@@ -162,12 +162,16 @@ async fn update_project(
     path: String,
     store: State<'_, Database>,
     reader: State<'_, Reader>,
+    audits: State<'_, Audits>,
 ) -> Result<Vec<Project>, String> {
     let mut detector = reader.idle()?;
     let list = store
         .get()?
         .update_project(id, name, path)
         .map_err(|e| e.to_string())?;
+    if let Ok(worker) = audits.get() {
+        worker.clear_source_cache();
+    }
     *detector = Detector::default();
     Ok(list)
 }
@@ -177,9 +181,13 @@ async fn remove_project(
     id: i64,
     store: State<'_, Database>,
     reader: State<'_, Reader>,
+    audits: State<'_, Audits>,
 ) -> Result<Vec<Project>, String> {
     let mut detector = reader.idle()?;
     let list = store.get()?.remove_project(id).map_err(|e| e.to_string())?;
+    if let Ok(worker) = audits.get() {
+        worker.clear_source_cache();
+    }
     *detector = Detector::default();
     Ok(list)
 }
@@ -272,8 +280,15 @@ async fn backup(store: State<'_, Database>, locations: State<'_, Locations>) -> 
 }
 
 #[tauri::command]
-async fn clear_cache(files: State<'_, Files>, reader: State<'_, Reader>) -> Result<(), String> {
+async fn clear_cache(
+    files: State<'_, Files>,
+    reader: State<'_, Reader>,
+    audits: State<'_, Audits>,
+) -> Result<(), String> {
     *reader.idle()? = Detector::default();
+    if let Ok(worker) = audits.get() {
+        worker.clear_source_cache();
+    }
     files
         .clear_cache()
         .map_err(|_| "No se pudo vaciar la caché".into())

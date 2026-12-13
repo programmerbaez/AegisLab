@@ -1,6 +1,8 @@
 # Modelo de seguridad · Fase 06
 
-**Solo se permite inventario estático integrado.** Los proyectos, manifiestos, herramientas y respuestas de IA son datos, nunca instrucciones. No hay lanzador de comandos, cliente de pruebas, acceso a servicios ni apertura de bases de datos del proyecto como bases activas. No se habilita ejecución dinámica aunque el destino sea local o exista una copia.
+**Solo se permiten inventario y revisión estática de calidad integrados.** Los proyectos, manifiestos, herramientas y respuestas de IA son datos, nunca instrucciones. No hay lanzador de comandos, cliente de pruebas, acceso a servicios ni apertura de bases de datos del proyecto como bases activas. No se habilita ejecución dinámica aunque el destino sea local o exista una copia.
+
+Cada motor recorre por separado el directorio autorizado con el mismo descriptor y límites. `quality` lee código como texto UTF-8 en memoria. Las rutas relativas y líneas de observaciones se conservan en SQLite y sus copias; los nombres de archivos pueden revelar información privada. La evidencia usa frases fijas, no extractos.
 
 ## Autorización y archivos
 

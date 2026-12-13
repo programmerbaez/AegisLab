@@ -39,6 +39,8 @@ La creación comprueba que la ruta del plan coincide con la del proyecto registr
 
 La vista `active_audits` reúne los trabajos `queued`, `running` y `cancelling`; mientras haya alguno, no se permite editar ni eliminar su proyecto. Al iniciar el orquestador se marcan como `interrupted` sin descartar resultados guardados ni reanudar la ejecución. El cierre de cada trabajo guarda en una transacción su estado, JSON, fecha de fin y métricas por motor (`motor.elapsed_ms`, `motor.passed` y `motor.nombre`).
 
+Desde la fase 07, el JSON de cada resultado admite `findings` opcional (vacío si falta). Incluye rutas relativas, líneas y metadatos de reglas, nunca el texto leído. La limpieza de caché descarta también los índices en memoria de inventario y calidad, no el historial ni sus copias. No cambia la versión del esquema.
+
 ## Preferencias
 
 Ejemplo de intercambio en Configuración → Exportar JSON / Importar JSON (texto, máximo 4096 bytes al importar):

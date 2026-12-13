@@ -62,9 +62,14 @@ export interface Plan {
 }
 type State = 'queued' | 'running' | 'cancelling' | 'cancelled' | 'completed' | 'partial' |
   'failed' | 'timedOut' | 'skipped' | 'interrupted';
-interface Outcome {
+export interface Finding {
+  id: string; description: string; technologies: string[]; severity: string; confidence: string;
+  cwe: string | null; recommendation: string; file: string; line: number; evidence: string;
+  cause: string; confirmed: boolean;
+}
+export interface Outcome {
   engine: string; state: State; passed: number; metrics: Record<string, number>;
-  error: string | null; elapsedMs: number;
+  error: string | null; elapsedMs: number; findings?: Finding[];
 }
 export interface Job {
   id: string; plan: Plan; state: State; progress: number; elapsedMs: number; results: Outcome[];

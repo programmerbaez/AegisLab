@@ -3,6 +3,12 @@
 
 Flujo: React → invoke tipado → comandos Rust → Store → SQLite. El Store serializa acceso mediante Mutex; la configuración utiliza un único registro y migraciones transaccionales. La base se crea en el directorio de datos de la aplicación. El núcleo solo lee proyectos locales autorizados, sin red.
 
+## Código fuente · Fase 07 parcial
+
+`quality.rs` reconoce lenguajes y evalúa texto sin acceso al sistema de archivos. `SourceCache` implementa `Scanner` con id `quality`. Reutiliza `detection/walk.rs`: aplica filtros antes de consultar la caché y analiza un archivo a la vez. Solo conserva metadatos y observaciones de la última raíz en memoria. La caché se sustituye al terminar si no hubo limpieza ni otra publicación concurrente. Una cancelación durante el recorrido descarta el lote.
+
+`Report.findings` pasa a `Outcome` y al historial local. «Código fuente» consume `list_audits` sin nuevo permiso de lectura; muestra trabajos activos y revisiones entre los últimos 50 trabajos terminados. Los archivos no se vuelven a abrir al consultar resultados históricos.
+
 ## Seguridad · Fase 06
 
 `detection/walk/scope.rs` concentra la apertura por descriptor y las copias internas. El orquestador mantiene la capacidad de lectura fuera del JSON del plan. Comparte entre auditorías y detección manual una barrera de parada y un semáforo. `budget.rs` aplica controles cooperativos en los hilos de inventario. `security.rs` separa política de destinos y supervisión de procesos de cualquier transporte o lanzador; no existe backend de ejecución habilitado. `src/App.tsx` consulta y controla la parada por IPC. [Modelo de seguridad](SECURITY_MODEL.md).

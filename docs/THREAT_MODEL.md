@@ -5,7 +5,7 @@ Se protegen archivos y datos originales, servicios locales, credenciales, recurs
 | Amenaza | Barrera y comportamiento ante error |
 | --- | --- |
 | Sustituir una raíz o escapar mediante rutas, enlaces o montajes | Apertura por componente sin seguimiento, identidad de descriptor y volumen local. Rechazo de raíz distinta al aprobar o arrancar; omisión de entradas no seguras. |
-| Reutilizar planes, cambiar parámetros o ejecutar instrucciones del proyecto | UUID consumible, generación de parada, revalidación y catálogo cerrado. Solo inventario compilado. Sin intérprete ni plugins de procesos o archivos. |
+| Reutilizar planes, cambiar parámetros o ejecutar instrucciones del proyecto | UUID consumible, generación de parada, revalidación y catálogo cerrado. Solo inventario y calidad compilados. Sin intérprete ni plugins de procesos o archivos. |
 | Modificar datos, activar migraciones, contactar un servicio real | Inventario de lectura; sin ejecución, clientes ni conexiones a bases originales. Copia interna privada y limitada; si no se garantiza privacidad, se deniega. |
 | Desviar tráfico, aprovechar proxies o reutilizar consentimiento externo | Destino literal exacto y validación de ambos extremos de redirección; solo sin proxy. Sin transporte, resolución DNS ni permisos compartidos con IA o actualizaciones. |
 | Consumir memoria, bloquear trabajadores o dejar hijos vivos | Cola, plazas, lectura acotada, pausas y comprobación de memoria y plazos. Cancelación global persistente. Sin garantías de confinamiento y cierre de árbol se rechaza cualquier hijo. |

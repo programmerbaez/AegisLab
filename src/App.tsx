@@ -35,7 +35,7 @@ const groups = [
   ]],
 ] as const;
 type Page = typeof groups[number][1][number][0] | 'Configuración';
-const available = (page: Page) => ['Inicio', 'Proyectos', 'Nueva auditoría', 'Auditorías activas', 'Configuración'].includes(page);
+const available = (page: Page) => ['Inicio', 'Proyectos', 'Nueva auditoría', 'Auditorías activas', 'Código fuente', 'Configuración'].includes(page);
 type Popup = 'Registrar proyecto' | 'Notificaciones' | '¿Reactivar las operaciones?' | Operation |
   { action: 'Editar proyecto' | '¿Quitar proyecto?' | 'Exclusiones'; project: Project };
 type Reading = 'Detectando…' | 'Detección cancelada.' | 'Exclusiones actualizadas. Vuelve a detectar para ver los resultados.' |
@@ -129,7 +129,7 @@ function ComponentState({ status, loading }: { status: AppStatus | null; loading
     [Laptop, 'Interfaz', 'Disponible', true],
     [Cpu, 'Núcleo Rust', status ? 'Conectado' : unknown, !!status],
     [Database, 'SQLite', status ? (status.databaseReady ? 'Activo' : 'No disponible') : unknown, !!status?.databaseReady],
-    [Radar, 'Auditorías', status ? 'Solo inventario' : unknown, false],
+    [Radar, 'Auditorías', status ? 'Inventario y calidad' : unknown, false],
   ];
   return <section className="panel">
     <h2 className="panel-title"><Activity />{t('Estado de componentes')}</h2>
@@ -193,6 +193,8 @@ function Dashboard({ open, navigate, projects, children, busy }: {
 
 export default function App() {
   const [page, setPage] = useState<Page>('Inicio');
+  const [sourceJob, setSourceJob] = useState<string>();
+  const [startFull, setStartFull] = useState(false);
   const [collapsed, setCollapsed] = useState(() => window.innerWidth < 900);
   const [projects, setProjects] = useState<Project[]>([]);
   const [selected, setSelected] = useState<Project | null>(null);
@@ -284,7 +286,9 @@ export default function App() {
       main.current?.scrollTo(0, 0);
     } finally { setSaving(false); }
   }
-  function navigate(next: Page) {
+  function navigate(next: Page, jobId?: string) {
+    setSourceJob(jobId);
+    setStartFull(page === 'Código fuente' && next === 'Nueva auditoría');
     setPage(next);
     main.current?.scrollTo(0, 0);
     main.current?.focus();
@@ -469,14 +473,15 @@ export default function App() {
             {page === 'Inicio' ? <Dashboard open={open} navigate={navigate} projects={projects} busy={saving || running}>
               <ComponentState status={status} loading={loading} />
             </Dashboard> : page === 'Nueva auditoría' ? <NewAudit key={Number(blocked)} blocked={blocked} projects={projects} exclusions={exclusions}
-              navigate={navigate} busy={running || saving}
+              navigate={navigate} busy={running || saving} startFull={startFull}
               edit={(project, source) => open({ action: 'Exclusiones', project }, source)} />
-            : page === 'Auditorías activas' ? <>
+            : page === 'Auditorías activas' || page === 'Código fuente' ? <>
               <div className="flex items-center justify-between flex-wrap gap-3">
                 <h1>{t(page)}</h1>
                 <button className="primary" onClick={() => navigate('Nueva auditoría')}><Plus />{t('Nueva auditoría')}</button>
               </div>
-              <Audits />
+              {page === 'Código fuente' ? <Audits source initialJob={sourceJob} />
+                : <Audits openSource={id => navigate('Código fuente', id)} />}
             </> : page === 'Proyectos' ? selected ? <>
               <div className="flex flex-wrap gap-3 justify-between">
                 <button className="secondary" disabled={running} onClick={() => { setSelected(null); setReading('Detectando…'); navigate('Proyectos'); }}>

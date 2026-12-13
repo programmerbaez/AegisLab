@@ -4,6 +4,7 @@ mod budget;
 mod database;
 mod detection;
 mod projects;
+mod quality;
 pub mod security;
 mod settings;
 mod snapshots;
@@ -29,6 +30,6 @@ pub fn status() -> AppStatus {
         platform: std::env::consts::OS,
         architecture: std::env::consts::ARCH,
         database_ready: true,
-        phase: 6,
+        phase: 7,
     }
 }

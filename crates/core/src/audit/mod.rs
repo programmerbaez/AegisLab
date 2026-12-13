@@ -1,10 +1,14 @@
 //! Planes aprobados y motores locales. No depende de Tauri.
 mod scheduler;
+pub use crate::quality::Finding;
 pub use scheduler::{ManualRead, Orchestrator};
 #[cfg(test)]
 mod tests;
 
-use crate::{detection::Scope, Detector, Store};
+use crate::{
+    detection::{Scope, SourceCache},
+    Detector, Store,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -82,6 +86,8 @@ pub struct Job {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Outcome {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub findings: Vec<Finding>,
     pub engine: String,
     pub state: State,
     pub passed: u32,
@@ -119,6 +125,7 @@ impl Context<'_> {
 
 #[derive(Default)]
 pub struct Report {
+    pub findings: Vec<Finding>,
     pub passed: u32,
     pub metrics: BTreeMap<String, u64>,
     pub partial: bool,
@@ -130,6 +137,33 @@ pub trait Scanner: Send + Sync {
 }
 
 struct Inventory;
+
+impl Scanner for SourceCache {
+    fn descriptor(&self) -> Engine {
+        Engine {
+            id: "quality".into(),
+            capabilities: vec!["quality".into()],
+            ..Inventory.descriptor()
+        }
+    }
+
+    fn run(&self, ctx: Context<'_>) -> Result<Report, &'static str> {
+        let result = self
+            .analyze(ctx.scope, &ctx.plan.exclusions, ctx.cancel)
+            .map_err(|_| "quality")?;
+        Ok(Report {
+            metrics: BTreeMap::from([
+                ("files".into(), result.files as u64),
+                ("reused".into(), result.reused as u64),
+                ("findings".into(), result.findings.len() as u64),
+                ("limited".into(), result.limited as u64),
+            ]),
+            partial: result.limited || result.files == 0,
+            findings: result.findings,
+            passed: 0,
+        })
+    }
+}
 
 impl Scanner for Inventory {
     fn descriptor(&self) -> Engine {
@@ -158,7 +192,7 @@ impl Scanner for Inventory {
         Ok(Report {
             partial: metrics["limited"] != 0 || metrics["files"] == 0,
             metrics,
-            passed: 0,
+            ..Report::default()
         })
     }
 }

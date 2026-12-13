@@ -1,6 +1,6 @@
 mod rules;
 mod walk;
-pub(crate) use walk::Scope;
+pub(crate) use walk::{Scope, SourceCache};
 
 use crate::Store;
 use serde::Serialize;
