@@ -1,4 +1,6 @@
 # Compatibilidad
+Fase 03: `rusqlite` 0.32.1 (MIT) usa SQLite integrado (dominio público) y su API `backup`; no requiere instalar SQLite. `tempfile` 3.17.1 (MIT o Apache-2.0, Rust 1.63+) permite nombres exclusivos y publicar copias en el mismo volumen, con soporte macOS y Windows. Tauri reutiliza `serde` y `serde_json` (MIT o Apache-2.0) ya presentes para contratos tipados y exportación. No se añadieron paquetes web ni plugins.
+
 Objetivos: macOS 12+ Intel y Apple Silicon; Windows 10+ x64; ARM64 adicional. Tauri fija macOS 12.0 como mínimo. Vite apunta a Safari 15 y Chrome 100; Browserslist aplica los mismos mínimos a Autoprefixer. Los diálogos usan ARIA y gestión explícita de foco, sin depender de `showModal()` ni `inert` en las primeras versiones de Monterey.
 
 Lucide React 0.468.0 (ISC, con partes de Feather bajo MIT) admite React 18 y proporciona SVG escalables sin fuentes ni servicios externos. ESLint 10, @eslint/js y typescript-eslint (MIT) solo intervienen en desarrollo: permiten comprobar TypeScript y JSX con Node 22.13+ de la rama 22. Conservar `package-lock.json` y `Cargo.lock` para reproducir las versiones verificadas.

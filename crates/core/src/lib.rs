@@ -1,6 +1,13 @@
+mod database;
+mod projects;
 mod settings;
-pub use settings::{AppError, Preferences, Store};
+mod snapshots;
+#[cfg(test)]
+mod tests;
+pub use database::{AppError, Store};
+pub use projects::Project;
 use serde::Serialize;
+pub use settings::{Language, Preferences, Storage, Theme};
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppStatus {
@@ -11,6 +18,11 @@ pub struct AppStatus {
     pub phase: u8,
 }
 pub fn status() -> AppStatus {
-    AppStatus { version: env!("CARGO_PKG_VERSION"), platform: std::env::consts::OS,
-        architecture: std::env::consts::ARCH, database_ready: true, phase: 2 }
+    AppStatus {
+        version: env!("CARGO_PKG_VERSION"),
+        platform: std::env::consts::OS,
+        architecture: std::env::consts::ARCH,
+        database_ready: true,
+        phase: 3,
+    }
 }

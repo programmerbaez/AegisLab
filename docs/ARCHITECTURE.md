@@ -1,15 +1,15 @@
 # Arquitectura
-`src/` contiene presentación React, estilos y contrato IPC. `src-tauri/` contiene composición nativa, resolución de rutas de datos y tres comandos. `crates/core/` contiene modelos, errores y almacenamiento sin dependencia de Tauri.
+`src/` contiene presentación React, estilos y contrato IPC. `src-tauri/` compone la aplicación, resuelve rutas del sistema, gestiona archivos y expone comandos específicos. `crates/core/` contiene modelos, errores y almacenamiento sin dependencia de Tauri.
 
 Flujo: React → invoke tipado → comandos Rust → Store → SQLite. El Store serializa acceso mediante Mutex; la configuración utiliza un único registro y migraciones transaccionales. La base se crea en el directorio de datos de la aplicación. No hay acceso a proyectos ni red desde el núcleo.
 
 Los motores se incorporarán como crates independientes; sus contratos se definirán en fase 05 y sus restricciones en fase 06. No se crean crates vacíos que aparenten funcionalidad.
 
-## Interfaz · Fase 02
+## Interfaz y almacenamiento · Fase 03
 
-La navegación es interna a React. Inicio y Proyectos comparten un registro en memoria de nombres y rutas declaradas por el usuario. Quitar una entrada no borra archivos. No se comprueba el contenido de las rutas ni se envían al núcleo. Al recargar se pierde el registro; la persistencia avanzada corresponde a la fase 03.
+El escritorio carga estado, preferencias, proyectos y rutas gestionadas antes de mostrar el asistente o Inicio. Un fallo no equivale a una instalación nueva. El asistente mantiene un borrador hasta finalizar. En navegador solo se conservan datos durante la sesión; no se emula el núcleo.
 
-Solo la preferencia de tema se guarda en SQLite mediante el IPC existente. Fuera de Tauri, la apariencia se puede probar sin simular el estado del núcleo. No hay fuente de datos de auditorías: la interfaz distingue las funciones no disponibles de una lista vacía.
+`database.rs` coordina las transacciones y los repositorios `projects.rs` y `settings.rs`; `snapshots.rs` valida, publica y recupera copias. El registro guarda nombre y ruta sin inspeccionar el proyecto ni conceder acceso a su contenido. Las auditorías siguen vacías. El IPC de mantenimiento no admite destinos arbitrarios. [Esquema y ciclo de vida](DATABASE.md).
 
 ### Decisiones visuales
 
