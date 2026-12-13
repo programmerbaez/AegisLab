@@ -54,6 +54,39 @@ fn save(tx: &Transaction<'_>, job: &Job) -> Result<(), AppError> {
 }
 
 impl Store {
+    pub fn review_finding(
+        &self,
+        job_id: &str,
+        engine: &str,
+        id: &str,
+        review: Option<crate::audit::Review>,
+    ) -> Result<Job, AppError> {
+        if !matches!(engine, "secrets" | "gitHistory") {
+            return Err(AppError::Missing);
+        }
+        let mut conn = self.connection()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let json: String = tx.query_row(
+            "SELECT job_json FROM audits WHERE public_id=?1 AND finished_at IS NOT NULL",
+            [job_id],
+            |row| row.get(0),
+        )?;
+        let mut job: Job = serde_json::from_str(&json)?;
+        let finding = job
+            .results
+            .iter_mut()
+            .find(|r| r.engine == engine)
+            .and_then(|r| r.findings.iter_mut().find(|f| f.id == id))
+            .ok_or(AppError::Missing)?;
+        finding.review = review;
+        tx.execute(
+            "UPDATE audits SET job_json=?1 WHERE public_id=?2",
+            params![persistent_json(&job)?, job_id],
+        )?;
+        tx.commit()?;
+        Ok(job)
+    }
+
     pub(crate) fn create_audit(&self, job: &Job) -> Result<(), AppError> {
         let mut conn = self.connection()?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;

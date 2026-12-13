@@ -3,6 +3,12 @@
 
 Flujo: React → invoke tipado → comandos Rust → Store → SQLite. El Store serializa acceso mediante Mutex; la configuración utiliza un único registro y migraciones transaccionales. La base se crea en el directorio de datos de la aplicación. El núcleo solo lee proyectos locales autorizados, sin red.
 
+## Secretos y configuración · Fase 08
+
+`secrets.rs` evalúa texto y metadatos sin E/S. `detection/walk/exposure.rs` recibe los candidatos prestados y calcula HMAC-SHA-256 truncado a 128 bits con clave aleatoria efímera por motor. Para reglas sin valor usa ruta y línea. Conserva una ubicación por coincidencia, priorizando mayor confianza. No hay caché de contenido ni campos de muestra en `Finding`. `review_finding` solo modifica la clasificación enumerada de un hallazgo de secretos en una auditoría finalizada, en transacción SQLite.
+
+`detection/walk/git.rs` abre el índice y, solo con `gitHistory`, objetos locales por descriptor. Recorre árboles de commits sueltos, incluidos los no alcanzables desde ramas actuales. No interpreta hooks, remotos, alternates ni comandos. Los blobs se descomprimen en memoria bajo presupuesto; se filtran las rutas antes de aplicar reglas. No se verifica la integridad criptográfica del repositorio.
+
 ## Código fuente · Fase 07 parcial
 
 `quality.rs` reconoce lenguajes y evalúa texto sin acceso al sistema de archivos. `SourceCache` implementa `Scanner` con id `quality`. Reutiliza `detection/walk.rs`: aplica filtros antes de consultar la caché y analiza un archivo a la vez. Solo conserva metadatos y observaciones de la última raíz en memoria. La caché se sustituye al terminar si no hubo limpieza ni otra publicación concurrente. Una cancelación durante el recorrido descarta el lote.

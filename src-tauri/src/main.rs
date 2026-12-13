@@ -264,6 +264,20 @@ async fn cancel_audit(id: String, audits: State<'_, Audits>) -> Result<(), Strin
 }
 
 #[tauri::command]
+async fn review_finding(
+    job_id: String,
+    engine: String,
+    id: String,
+    review: Option<aegis_core::audit::Review>,
+    store: State<'_, Database>,
+) -> Result<Job, String> {
+    store
+        .get()?
+        .review_finding(&job_id, &engine, &id, review)
+        .map_err(|_| "No se pudo actualizar el hallazgo".into())
+}
+
+#[tauri::command]
 async fn list_audits(
     store: State<'_, Database>,
     audits: State<'_, Audits>,
@@ -369,7 +383,7 @@ fn main() {
             get_projects, add_project, update_project, remove_project,
             detect_project, cancel_detection, backup, clear_cache,
             security_stopped, stop_all, resume_operations,
-            plan_audit, approve_audit, cancel_audit, list_audits
+            plan_audit, approve_audit, cancel_audit, list_audits, review_finding
         ])
         .build(tauri::generate_context!());
     match result {

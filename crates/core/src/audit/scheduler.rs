@@ -75,7 +75,12 @@ impl Orchestrator {
         let stopped = !matches!(fs::symlink_metadata(store.stop_marker()), Err(e) if e.kind()==io::ErrorKind::NotFound);
         Ok(Self {
             store,
-            engines: vec![Arc::new(Inventory), source.clone()],
+            engines: vec![
+                Arc::new(Inventory),
+                source.clone(),
+                Arc::new(Secrets { history: false }),
+                Arc::new(Secrets { history: true }),
+            ],
             source,
             queue: Mutex::new(Queue {
                 stopped,
@@ -165,6 +170,7 @@ impl Orchestrator {
             let mut e = scanner.descriptor();
             let has = |name| e.capabilities.iter().any(|c| c == name);
             let included = match profile {
+                _ if has("gitHistory") => profile == Profile::Custom && selected.contains(&e.id),
                 Profile::Quick => has("inventory") || has("quick"),
                 Profile::Full => !has("deep") && !has("performance"),
                 Profile::Deep => !has("performance"),

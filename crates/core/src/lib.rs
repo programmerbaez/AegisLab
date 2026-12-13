@@ -5,6 +5,7 @@ mod database;
 mod detection;
 mod projects;
 mod quality;
+mod secrets;
 pub mod security;
 mod settings;
 mod snapshots;

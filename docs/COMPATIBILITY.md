@@ -1,4 +1,6 @@
 # Compatibilidad
+Fase 08: dos dependencias ya bloqueadas pasan a uso directo del núcleo: `ring` 0.17.14 (Apache-2.0 e ISC) para HMAC y aleatoriedad del sistema, y `flate2` 1.1.11 (MIT o Apache-2.0) para zlib de objetos Git sin ejecutables. Ambas admiten macOS Intel y Windows; los bits de permisos POSIX solo se evalúan en Unix. No se requiere Git instalado.
+
 Fase 07 parcial: se reutilizan `regex` y la biblioteca estándar sin cambios en los lockfiles. Para estas siete comprobaciones léxicas no se incorporaron Tree-sitter ni gramáticas nativas adicionales. No se verificó su compatibilidad ni se ofrece análisis sintáctico completo.
 
 Fase 06: sin dependencias nuevas. macOS utiliza `fstatfs` y Mach para localidad de volumen y memoria residente. Windows utiliza `GetDriveTypeW`, `GetFinalPathNameByHandleW` y `K32GetProcessMemoryInfo`; pendiente de validación nativa. No se habilitan copias de prueba en Windows sin DACL privada. En otros sistemas no se autoriza una raíz si no se puede verificar su localidad. Ninguna plataforma habilita procesos de prueba.

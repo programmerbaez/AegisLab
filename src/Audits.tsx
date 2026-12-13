@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { ClipboardList, Folder, Laptop, SlidersHorizontal, X } from 'lucide-react';
-import { approveAudit, cancelAudit, listAudits, planAudit, type Job, type Outcome, type Plan, type Profile, type Project } from './ipc';
+import { approveAudit, cancelAudit, listAudits, planAudit, reviewFinding, type Finding, type Job, type Outcome, type Plan, type Profile, type Project } from './ipc';
 import { isLabel, Labels, type Label } from './labels';
 
 const profiles: Record<Profile, Label> = {
@@ -21,8 +21,13 @@ const metrics: Record<string, Label> = {
   languages: 'Lenguajes', skipped: 'Incidencias u omisiones',
   reused: 'Archivos desde caché', findings: 'Observaciones',
 };
-const scope = 'Inventario y revisión de calidad en modo de lectura. No se ejecuta código ni se realizan pruebas de seguridad.';
-const qualityProfiles = 'Completa y Profunda incluyen inventario y calidad. Rápida solo incluye inventario. En Personalizada puedes elegir ambos motores o solo uno.';
+const engineNames: Record<string, Label> = {
+  inventory: 'Inventario del proyecto', quality: 'Calidad y mantenibilidad',
+  secrets: 'Secretos en archivos', gitHistory: 'Secretos en el historial de Git',
+};
+const scope = 'Inventario, calidad y búsqueda de secretos en modo de lectura. No se ejecuta código ni se validan credenciales.';
+const profileScope = 'Rápida solo incluye inventario. Completa y Profunda añaden calidad y búsqueda de secretos. El historial de Git solo se revisa si lo seleccionas en Personalizada.';
+const gitScope = 'Solo se leen objetos sueltos de Git. Si hay objetos empaquetados, la revisión es parcial.';
 const qualityLimits = 'Hasta 512 KiB por archivo, 32 MiB de lectura y 100 observaciones por revisión.';
 const qualityScope = 'Reglas para Rust, Swift, PHP, JavaScript, TypeScript y Python. En PHP, una llamada a dd solo es un indicio de Laravel.';
 
@@ -33,7 +38,8 @@ function DesktopOnly() {
 
 function PlanDetails({ plan, preview = false }: { plan: Plan; preview?: boolean }) {
   const t = useContext(Labels);
-  const terms = new Map([['inventory', t('Inventario del proyecto')], ['quality', t('Calidad y mantenibilidad')], ['local', t('Proyecto local')], ['exclusions', t('Exclusiones')]]);
+  const terms = new Map(Object.entries(engineNames).map(([id, label]) => [id, t(label)]));
+  terms.set('local', t('Proyecto local')).set('exclusions', t('Exclusiones'));
   const describe = (values: string[]) => values.map(value => terms.get(value) ?? value).join(', ');
   return <>
     <div className="project-name">
@@ -49,12 +55,14 @@ function PlanDetails({ plan, preview = false }: { plan: Plan; preview?: boolean 
     {plan.engines.some(engine => engine.id === 'inventory' && !engine.skip) &&
       <p>{t('El detector respeta .gitignore y aplica exclusiones automáticas. Recorre hasta 32 niveles, 50 000 entradas y 5 000 carpetas. Lee hasta 512 KiB por archivo y 32 MiB en total.')}</p>}
     {plan.engines.map(engine => <div key={engine.id} className="notice">
-      <strong>{engine.id} v{engine.version} · {engine.skip ? t(skips[engine.skip]) : t('Incluido')}</strong>
+      <strong>{terms.get(engine.id) ?? engine.id} v{engine.version} · {engine.skip ? t(skips[engine.skip]) : t('Incluido')}</strong>
       <p>CPU {engine.cpuPercent}% · {engine.memoryMb} MiB · {t('Tiempo máximo')}: {engine.timeoutMs} ms</p>
       <p>{t('Riesgo')}: {engine.risk === 'readOnly' ? t('Solo lectura') : engine.risk}
         {' · '}{engine.id === 'quality' ? t(qualityScope)
           : `${t('Tecnologías')}: ${engine.technologies.includes('*') ? t('Todas') : engine.technologies.join(', ') || t('Todas')}`}</p>
       {engine.id === 'quality' && !engine.skip && <p>{t(qualityLimits)}</p>}
+      {engine.id === 'secrets' && !engine.skip && <p>{t('También se revisan el índice local de Git y los archivos .env no ignorados.')}</p>}
+      {engine.id === 'gitHistory' && !engine.skip && <p>{t(gitScope)}</p>}
       <p>{t('Funciones')}: {describe(engine.capabilities)} · {t('Requisitos')}: {describe(engine.requirements)}
         {' · '}{t('Parámetros')}: {describe(engine.parameters)}</p>
     </div>)}
@@ -70,9 +78,7 @@ export function NewAudit({ projects, exclusions, navigate, busy, blocked, edit, 
   const t = useContext(Labels);
   const [projectId, setProjectId] = useState(projects[0]?.id);
   const [profile, setProfile] = useState<Profile>(startFull ? 'full' : 'quick');
-  const [inventory, setInventory] = useState(false);
-  const [quality, setQuality] = useState(false);
-  const engines = [...(inventory ? ['inventory'] : []), ...(quality ? ['quality'] : [])];
+  const [engines, setEngines] = useState<string[]>([]);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [pending, setPending] = useState(false);
@@ -129,7 +135,10 @@ export function NewAudit({ projects, exclusions, navigate, busy, blocked, edit, 
         </div>
       </section> : <section className="panel preferences">
         <label>{t('Proyecto')}
-          <select disabled={pending} value={projectId} onChange={e => setProjectId(Number(e.target.value))}>
+          <select disabled={pending} value={projectId} onChange={e => {
+            setProjectId(Number(e.target.value));
+            setEngines(engines.filter(id => id !== 'gitHistory'));
+          }}>
             {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </label>
@@ -143,16 +152,14 @@ export function NewAudit({ projects, exclusions, navigate, busy, blocked, edit, 
             {Object.entries(profiles).map(([id, label]) => <option key={id} value={id}>{t(label)}</option>)}
           </select>
         </label>
-        <p>{t(qualityProfiles)}</p>
+        <p>{t(profileScope)}</p>
         {profile === 'custom' && <>
-          <label className="flex gap-2">
-            <input type="checkbox" disabled={pending} checked={inventory} onChange={e => setInventory(e.target.checked)} />
-            {t('Inventario del proyecto')} (inventory)
-          </label>
-          <label className="flex gap-2">
-            <input type="checkbox" disabled={pending} checked={quality} onChange={e => setQuality(e.target.checked)} />
-            {t('Calidad y mantenibilidad')} (quality)
-          </label>
+          {Object.entries(engineNames).map(([id, label]) => <label key={id} className="flex gap-2">
+            <input type="checkbox" disabled={pending} checked={engines.includes(id)}
+              onChange={e => setEngines(e.target.checked ? [...engines, id] : engines.filter(item => item !== id))} />
+            {t(label)} ({id})
+          </label>)}
+          <p>{t(gitScope)}</p>
         </>}
         <p>{t('Revisa el plan antes de aprobarlo. Prepararlo no inicia la auditoría.')}</p>
         {error && <p className="error" role="alert">{t(error)}</p>}
@@ -167,12 +174,13 @@ function ResultSummary({ result }: { result: Outcome }) {
   const t = useContext(Labels);
   const reason = result.state === 'skipped' && Object.entries(skips).find(([code]) => code === result.error)?.[1];
   return <>
-    <h3>{result.engine === 'quality' ? t('Calidad y mantenibilidad') : result.engine} · {t(states[result.state])} · {result.elapsedMs} ms</h3>
+    <h3>{engineNames[result.engine] ? t(engineNames[result.engine]) : result.engine} · {t(states[result.state])} · {result.elapsedMs} ms</h3>
+    {result.engine === 'gitHistory' && result.state !== 'skipped' && <p>{t(gitScope)}</p>}
     {reason && <p>{t(reason)}</p>}
     {result.state === 'failed' && <p className="error">{t('No se pudo completar el análisis.')}</p>}
     {!!result.metrics.limited && <p className="notice">{t('Resultados parciales. Se alcanzó un límite o se omitieron archivos.')}</p>}
     {result.metrics.files === 0 && <p className="notice">{t('No se incluyeron archivos en esta revisión.')}</p>}
-    {result.metrics.files !== undefined && <dl className="metrics">
+    {Object.keys(result.metrics).some(key => metrics[key]) && <dl className="metrics">
       {Object.entries(result.metrics).map(([key, value]) => metrics[key] &&
         <div key={key}><dt>{t(metrics[key])}</dt><dd>{value}</dd></div>)}
     </dl>}
@@ -194,7 +202,7 @@ function SourceHistory({ jobs, initialJob }: { jobs: Job[]; initialJob?: string 
       <strong>{t('Calidad y mantenibilidad')}</strong>
       <p>{t('Solo se revisa la calidad del código. No se buscan vulnerabilidades ni se muestra el código original.')}</p>
       <p>{t(qualityScope)} {t(qualityLimits)}</p>
-      <p>{t(qualityProfiles)}</p>
+      <p>{t(profileScope)}</p>
     </div>
     {!job ? <div className="empty panel">
       <ClipboardList /><h2>{t('Sin revisiones de calidad')}</h2>
@@ -230,7 +238,65 @@ function SourceHistory({ jobs, initialJob }: { jobs: Job[]; initialJob?: string 
   </>;
 }
 
-function AuditCard({ job, openSource }: { job: Job; openSource?: (id: string) => void }) {
+type Review = NonNullable<Finding['review']>;
+const reasons: Record<Review, Label> = {
+  falsePositive: 'Falso positivo', synthetic: 'Dato sintético', acceptedRisk: 'Riesgo aceptado',
+};
+const secretConfidence: Record<string, Label> = {
+  low: 'Baja (ejemplo)', medium: 'Media (probable)', high: 'Alta (sin validación)',
+};
+
+function SecretResults({ job, result, onReviewed }: { job: Job; result: Outcome; onReviewed: (job: Job) => void }) {
+  const t = useContext(Labels);
+  const text = (value: string) => isLabel(value) ? t(value) : value;
+  const [showExcluded, setShowExcluded] = useState(false);
+  const [pending, setPending] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  async function classify(id: string, review: Review | null) {
+    setPending(id);
+    setError(null);
+    try { onReviewed(await reviewFinding(job.id, result.engine, id, review)); }
+    catch { setError(id); }
+    finally { setPending(null); }
+  }
+  if (!result.findings?.length) return result.state === 'completed' && result.metrics.files !== 0
+    ? <p>{t('No se detectaron secretos en el contenido revisado.')}</p> : null;
+  const active = result.findings.filter(finding => !finding.review);
+  const excluded = result.findings.length - active.length;
+  return <div className="grid gap-2 mt-3">
+    <div className="flex flex-wrap items-center gap-3">
+      <strong aria-live="polite">{t('Hallazgos activos')}: {active.length}</strong>
+      <label className="flex gap-2">
+        <input type="checkbox" checked={showExcluded} disabled={!excluded && !showExcluded}
+          onChange={e => setShowExcluded(e.target.checked)} />
+        {t('Mostrar excluidos')} ({excluded})
+      </label>
+    </div>
+    {(showExcluded ? result.findings : active).map(finding => <details className="notice" key={finding.id}>
+      <summary>{text(finding.description)} · {finding.file}:{finding.line}
+        {finding.review && ` · ${t(reasons[finding.review])}`}</summary>
+      <div className="grid gap-2 mt-3">
+        <p className="evidence">{finding.id}</p>
+        <p>{t('Gravedad')}: {levels[finding.severity] ? t(levels[finding.severity]) : finding.severity}
+          {' · '}{t('Confianza')}: {secretConfidence[finding.confidence] ? t(secretConfidence[finding.confidence]) : finding.confidence}</p>
+        <p><strong>{t('Evidencia enmascarada')}:</strong> <code className="evidence">{text(finding.evidence)}</code></p>
+        <p><strong>{t('Causa')}:</strong> {text(finding.cause)}</p>
+        <p><strong>{t('Recomendación')}:</strong> {text(finding.recommendation)}</p>
+        <label>{t('Motivo de exclusión')}
+          <select value={finding.review ?? ''} disabled={pending !== null || ['queued', 'running', 'cancelling'].includes(job.state)}
+            onChange={e => void classify(finding.id, (e.target.value as Review) || null)}>
+            <option value="">{t(finding.review ? 'Restaurar hallazgo' : 'Sin excluir')}</option>
+            {Object.entries(reasons).map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
+          </select>
+        </label>
+        {pending === finding.id && <p role="status">{t('Guardando clasificación…')}</p>}
+        {error === finding.id && <p role="alert" className="error">{t('No se pudo guardar la clasificación. Inténtalo de nuevo.')}</p>}
+      </div>
+    </details>)}
+  </div>;
+}
+
+function AuditCard({ job, openSource, onReviewed }: { job: Job; openSource?: (id: string) => void; onReviewed: (job: Job) => void }) {
   const t = useContext(Labels);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState(false);
@@ -253,6 +319,8 @@ function AuditCard({ job, openSource }: { job: Job; openSource?: (id: string) =>
     <progress className="w-full" value={job.progress} max={100} aria-label={job.plan.project} />
     {job.results.map(result => <div key={result.engine}>
       <ResultSummary result={result} />
+      {(result.engine === 'secrets' || result.engine === 'gitHistory') &&
+        <SecretResults job={job} result={result} onReviewed={onReviewed} />}
       {result.engine === 'quality' && result.state !== 'skipped' && openSource &&
         <button className="secondary" onClick={() => openSource(job.id)}>{t('Ver revisión de calidad')}</button>}
     </div>)}
@@ -268,14 +336,20 @@ export function Audits({ compact = false, source = false, initialJob, openSource
   const t = useContext(Labels);
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [error, setError] = useState(false);
+  const revision = useRef(0);
+  function reviewed(updated: Job) {
+    revision.current++;
+    setJobs(current => current && current.map(job => job.id === updated.id ? updated : job));
+  }
   useEffect(() => {
     if (!isTauri()) return;
     let disposed = false;
     let timer: number;
     async function refresh() {
+      const before = revision.current;
       try {
         const latest = await listAudits();
-        if (!disposed) { setJobs(latest); setError(false); }
+        if (!disposed && before === revision.current) { setJobs(latest); setError(false); }
       } catch { if (!disposed) setError(true); }
       if (!disposed) timer = window.setTimeout(refresh, compact ? 4000 : 1000);
     }
@@ -296,6 +370,6 @@ export function Audits({ compact = false, source = false, initialJob, openSource
   return <>
     <p className="notice">{t(scope)}</p>
     <h2>{t('En curso y recientes')}</h2>
-    {jobs.map(job => <AuditCard key={job.id} job={job} openSource={openSource} />)}
+    {jobs.map(job => <AuditCard key={job.id} job={job} openSource={openSource} onReviewed={reviewed} />)}
   </>;
 }

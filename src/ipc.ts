@@ -66,6 +66,7 @@ export interface Finding {
   id: string; description: string; technologies: string[]; severity: string; confidence: string;
   cwe: string | null; recommendation: string; file: string; line: number; evidence: string;
   cause: string; confirmed: boolean;
+  review?: 'falsePositive' | 'synthetic' | 'acceptedRisk' | null;
 }
 export interface Outcome {
   engine: string; state: State; passed: number; metrics: Record<string, number>;
@@ -78,6 +79,8 @@ export const planAudit = (projectId: number, profile: Profile, exclusions: strin
   invoke<Plan>('plan_audit', { projectId, profile, exclusions, engines });
 export const approveAudit = (planId: string) => invoke<string>('approve_audit', { planId });
 export const listAudits = () => invoke<Job[]>('list_audits');
+export const reviewFinding = (jobId: string, engine: string, id: string, review: Required<Finding>['review']) =>
+  invoke<Job>('review_finding', { jobId, engine, id, review });
 export const cancelAudit = (id: string) => invoke<void>('cancel_audit', { id });
 export const removeProject = (id: number) => invoke<Project[]>('remove_project', { id });
 export const getStorage = () => invoke<{ local: string; documents: string | null; recovery: string | null }>('get_storage');

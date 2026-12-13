@@ -1,4 +1,20 @@
-# Estado — Fase 07 parcial
+# Estado — Fase 08 · Secretos y configuración
+
+En **Nueva auditoría**, Completa y Profunda incluyen `secrets`. Personalizada permite elegir por separado los archivos actuales y `gitHistory`. El primero revisa también nombres del índice Git local; el segundo examina versiones de archivos en commits locales, sin ejecutar Git, modificar el repositorio, consultar remotos ni probar credenciales.
+
+Se detectan indicios de claves API, tokens, contraseñas, claves privadas, credenciales de bases de datos y nube, JWT, archivos `.env`, certificados, archivos sensibles versionados, permisos amplios, CORS abierto y configuraciones inseguras de producción o Tauri. Patrones, contexto y entropía distinguen ejemplos, candidatos probables y coincidencias de alta confianza. No prueban validez ni exposición pública.
+
+**Auditorías** muestra la ubicación, evidencia sin valores y recomendaciones específicas. Permite excluir por falso positivo, dato sintético o riesgo aceptado y restaurar desde «Mostrar excluidos». Las decisiones se guardan por hallazgo y auditoría. El identificador HMAC deduplica por regla y candidato dentro de cada motor, sin conservar la clave ni el candidato.
+
+Límites: texto UTF-8, hasta 512 KiB por archivo, 32 MiB por recorrido y 100 hallazgos por motor. El árbol respeta `.gitignore`; el índice y el historial aplican las exclusiones explícitas incluso cuando una ruta ya no existe. Índice SHA-1 v2/v3 y objetos sueltos; los paquetes o formatos no admitidos dejan la revisión parcial. No se inspeccionan ACL de Windows. No se implementan fases posteriores.
+
+## Verificación de fase 08 · macOS 12.7.6 Intel
+
+- `cargo test --workspace --offline --locked`: 72 pruebas aprobadas en tres suites. Las pruebas del motor usan datos sintéticos e incluyen exclusiones, restauración, deduplicación, ausencia de valores en resultados y SQLite, historial opcional y límites de Git.
+- Correctos: `cargo fmt --all --check`, `cargo clippy --offline --workspace --all-targets --locked`, `npm run lint`, `npm run typecheck`, `npm run build`, `cargo build --offline --locked -p aegislab --features custom-protocol` y `git diff --check`. Persiste el aviso previo de `workspace.package.authors`.
+- Sin ejecución gráfica nativa ni pruebas en Windows o Apple Silicon.
+
+## Histórico · Fase 07 parcial
 
 «Código fuente» muestra las observaciones de `quality`, motor Rust de lectura local para calidad y mantenimiento. Siete reglas léxicas con pares de prueba en Rust, Swift, PHP (incluido un indicio de Laravel), JavaScript, TypeScript y Python. Incluye exclusiones, caché incremental en memoria, cancelación cooperativa, historial y distinción entre marcador textual y heurísticas. [Uso y límites](SCANNER_DEVELOPMENT.md).
 

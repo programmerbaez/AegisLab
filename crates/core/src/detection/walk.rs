@@ -1,3 +1,5 @@
+mod exposure;
+mod git;
 mod scope;
 use super::rules::{classify, needs_content, Facts};
 use crate::quality::{self, Finding};
@@ -6,6 +8,7 @@ use cap_std::{
     fs::{Dir, File, Metadata, OpenOptions},
     time::SystemTime,
 };
+pub(crate) use exposure::scan_secrets;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 pub(crate) use scope::Scope;
 use std::{
@@ -220,7 +223,14 @@ impl SourceCache {
             },
             summary: SourceSummary::default(),
         };
-        let scan = traverse(root, exclusions, cancel, &HashMap::new(), Some(&mut pass))?;
+        let scan = traverse(
+            root,
+            exclusions,
+            cancel,
+            &HashMap::new(),
+            Some(&mut pass),
+            None,
+        )?;
         pass.summary.limited |= scan.limited;
         pass.summary
             .findings
@@ -236,6 +246,7 @@ impl SourceCache {
 }
 
 struct Walker<'a> {
+    exposure: Option<&'a mut exposure::Pass>,
     source: Option<&'a mut SourcePass>,
     cancel: &'a AtomicBool,
     previous: &'a HashMap<String, Cached>,
@@ -253,7 +264,7 @@ pub(super) fn scan(
     cancel: &AtomicBool,
     previous: &HashMap<String, Cached>,
 ) -> Result<Scan, String> {
-    traverse(root, exclusions, cancel, previous, None)
+    traverse(root, exclusions, cancel, previous, None, None)
 }
 
 fn traverse(
@@ -262,8 +273,27 @@ fn traverse(
     cancel: &AtomicBool,
     previous: &HashMap<String, Cached>,
     source: Option<&mut SourcePass>,
+    exposure: Option<&mut exposure::Pass>,
 ) -> Result<Scan, String> {
     check(cancel)?;
+    let mut walker = Walker {
+        exposure,
+        source,
+        cancel,
+        previous,
+        user: filters(exclusions, cancel)?,
+        ignores: Vec::new(),
+        entries: 0,
+        bytes: 0,
+        patterns: 0,
+        result: Scan::default(),
+    };
+    walker.visit(&root.dir, "", 0)?;
+    check(cancel)?;
+    Ok(walker.result)
+}
+
+fn filters(exclusions: &[String], cancel: &AtomicBool) -> Result<Gitignore, String> {
     let mut user = GitignoreBuilder::new(".");
     if exclusions.len() > 64 {
         return Err(FILTER_ERROR.into());
@@ -275,20 +305,7 @@ fn traverse(
         }
         user.add_line(None, line).map_err(|_| FILTER_ERROR)?;
     }
-    let mut walker = Walker {
-        source,
-        cancel,
-        previous,
-        user: user.build().map_err(|_| FILTER_ERROR)?,
-        ignores: Vec::new(),
-        entries: 0,
-        bytes: 0,
-        patterns: 0,
-        result: Scan::default(),
-    };
-    walker.visit(&root.dir, "", 0)?;
-    check(cancel)?;
-    Ok(walker.result)
+    user.build().map_err(|_| FILTER_ERROR.into())
 }
 
 fn excluded(name: &str) -> bool {
@@ -420,11 +437,12 @@ impl Walker<'_> {
 
     fn visit(&mut self, dir: &Dir, prefix: &str, depth: usize) -> Result<(), String> {
         check(self.cancel)?;
+        let analyzing = self.source.is_some() || self.exposure.is_some();
         let entries = match dir.entries() {
             Ok(entries) => entries,
             Err(_) if depth == 0 => return Err(ROOT_ERROR.into()),
             Err(_) => {
-                self.result.limited |= self.source.is_some();
+                self.result.limited |= analyzing;
                 self.result.skipped += 1;
                 return Ok(());
             }
@@ -434,7 +452,7 @@ impl Walker<'_> {
             return Ok(());
         }
         if depth == 0 {
-            if self.source.is_none() {
+            if !analyzing {
                 self.git(dir);
             }
         } else {
@@ -450,7 +468,7 @@ impl Walker<'_> {
             }
             self.entries += 1;
             let Some(name) = entry.ok().and_then(|e| e.file_name().into_string().ok()) else {
-                self.result.limited |= self.source.is_some();
+                self.result.limited |= analyzing;
                 self.result.skipped += 1;
                 continue;
             };
@@ -464,7 +482,7 @@ impl Walker<'_> {
             }
             let path = format!("{prefix}{name}");
             let Ok(meta) = dir.symlink_metadata(&name) else {
-                self.result.limited |= self.source.is_some();
+                self.result.limited |= analyzing;
                 self.result.skipped += 1;
                 continue;
             };
@@ -478,7 +496,7 @@ impl Walker<'_> {
                 } else if let Some(child) = child_dir(dir, &name) {
                     self.visit(&child, &format!("{path}/"), depth + 1)?;
                 } else {
-                    self.result.limited |= self.source.is_some();
+                    self.result.limited |= analyzing;
                     self.result.skipped += 1;
                 }
             } else if self.source.is_some()
@@ -486,14 +504,23 @@ impl Walker<'_> {
             {
                 continue;
             } else if let Some((file, stamp)) = regular(dir, &name, &meta) {
-                if let Some(pass) = self.source.take() {
+                if let Some(pass) = self.exposure.take() {
+                    let text = self.text(file, &stamp, MAX_FILE);
+                    pass.file(
+                        &path,
+                        text.as_deref().unwrap_or_default(),
+                        &meta,
+                        self.cancel,
+                    );
+                    self.exposure = Some(pass);
+                } else if let Some(pass) = self.source.take() {
                     self.source_file(pass, path, file, stamp)?;
                     self.source = Some(pass);
                 } else {
                     self.record(path, &name, file, stamp);
                 }
             } else {
-                self.result.limited |= self.source.is_some();
+                self.result.limited |= analyzing;
                 self.result.skipped += 1;
             }
         }
@@ -924,6 +951,7 @@ mod tests {
         fs::write(root.join("package.json"), "{}").unwrap();
         let dir = Scope::open(&root).unwrap().dir;
         let mut walker = Walker {
+            exposure: None,
             source: None,
             cancel: &AtomicBool::new(false),
             previous: &HashMap::new(),

@@ -146,6 +146,80 @@ fn quality_respects_scope_reuses_results_and_never_persists_source() {
 }
 
 #[test]
+fn secrets_are_local_redacted_deduplicated_and_reviewable() {
+    run(async {
+        let (tmp, store, project) = fixture();
+        let root = tmp.path().join("project");
+        let synthetic = "Synt4tic-Only!xY98Q_z";
+        let body = format!("password = \"{synthetic}\"\n");
+        fs::write(root.join("config.toml"), body.repeat(2)).unwrap();
+        fs::write(root.join(".gitignore"), "ignored.env\n").unwrap();
+        fs::write(root.join("ignored.env"), "password=simulated_ignored").unwrap();
+        fs::write(root.join("excluded.env"), "password=simulated_excluded").unwrap();
+        let worker = Arc::new(Orchestrator::new(store.clone(), |_| {}).unwrap());
+        for profile in [Profile::Full, Profile::Deep] {
+            let plan = worker.plan(project, profile, vec![], vec![]).unwrap();
+            assert!(plan
+                .engines
+                .iter()
+                .any(|e| e.id == "secrets" && e.skip.is_none()));
+            assert!(plan
+                .engines
+                .iter()
+                .any(|e| e.id == "gitHistory" && e.skip.is_some()));
+        }
+        let start = || {
+            let plan = worker
+                .plan(
+                    project,
+                    Profile::Custom,
+                    vec!["excluded.env".into()],
+                    vec!["secrets".into()],
+                )
+                .unwrap();
+            worker.approve(&plan.id).unwrap()
+        };
+        let job = wait(&store, &start(), State::Completed).await;
+        let findings = &job
+            .results
+            .iter()
+            .find(|r| r.engine == "secrets")
+            .unwrap()
+            .findings;
+        assert_eq!(findings.len(), 1);
+        let id = &findings[0].id;
+        assert!(id.starts_with("secrets.password:"));
+        assert_eq!(findings[0].file, "config.toml");
+        assert!(!serde_json::to_string(&job).unwrap().contains(synthetic));
+        assert!(store
+            .review_finding(&job.id, "quality", id, Some(Review::Synthetic))
+            .is_err());
+        store
+            .review_finding(&job.id, "secrets", id, Some(Review::FalsePositive))
+            .unwrap();
+        let saved = store.list_audits().unwrap().remove(0);
+        assert_eq!(
+            saved.results[2].findings[0].review,
+            Some(Review::FalsePositive)
+        );
+        let restored = store.review_finding(&job.id, "secrets", id, None).unwrap();
+        assert!(restored.results[2].findings[0].review.is_none());
+        let second = wait(&store, &start(), State::Completed).await;
+        assert_ne!(second.results[2].findings[0].id, *id);
+        drop(worker);
+        drop(store);
+        for entry in fs::read_dir(tmp.path()).unwrap().flatten() {
+            if entry.file_type().unwrap().is_file() {
+                assert!(!fs::read(entry.path())
+                    .unwrap()
+                    .windows(synthetic.len())
+                    .any(|w| w == synthetic.as_bytes()));
+            }
+        }
+    });
+}
+
+#[test]
 fn quality_is_opt_in_for_custom_and_bounded_for_full() {
     run(async {
         let (tmp, store, project) = fixture();

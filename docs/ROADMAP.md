@@ -6,7 +6,7 @@
 05. Orquestador (implementado; [contrato de motores](SCANNER_DEVELOPMENT.md))
 06. [Seguridad y alcance](SECURITY_MODEL.md) (barreras implementadas; ejecución dinámica bloqueada sin sandbox nativo verificado)
 07. SAST (parcial: revisión léxica de calidad integrada; sin detección de vulnerabilidades)
-08. Secretos y configuración
+08. Secretos y configuración (implementada; historial local opcional limitado a objetos sueltos)
 09. SCA
 10. DAST local
 11. Autenticación y permisos

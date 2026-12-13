@@ -4,8 +4,18 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::sync::{atomic::AtomicBool, LazyLock};
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Review {
+    FalsePositive,
+    Synthetic,
+    AcceptedRisk,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Finding {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<Review>,
     pub id: String,
     pub description: String,
     pub technologies: Vec<String>,
@@ -228,6 +238,7 @@ pub(crate) fn analyze(path: &str, text: &str, cancel: &AtomicBool) -> Result<Vec
             .map(str::to_owned)
             .collect();
         findings.push(Finding {
+            review: None,
             id: rule.id.into(),
             description: rule.description.into(),
             technologies,

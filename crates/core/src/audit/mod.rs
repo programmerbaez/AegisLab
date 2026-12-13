@@ -1,6 +1,6 @@
 //! Planes aprobados y motores locales. No depende de Tauri.
 mod scheduler;
-pub use crate::quality::Finding;
+pub use crate::quality::{Finding, Review};
 pub use scheduler::{ManualRead, Orchestrator};
 #[cfg(test)]
 mod tests;
@@ -137,6 +137,30 @@ pub trait Scanner: Send + Sync {
 }
 
 struct Inventory;
+
+struct Secrets {
+    history: bool,
+}
+
+impl Scanner for Secrets {
+    fn descriptor(&self) -> Engine {
+        let id = if self.history {
+            "gitHistory"
+        } else {
+            "secrets"
+        };
+        Engine {
+            id: id.into(),
+            capabilities: vec![id.into()],
+            ..Inventory.descriptor()
+        }
+    }
+
+    fn run(&self, ctx: Context<'_>) -> Result<Report, &'static str> {
+        crate::detection::scan_secrets(ctx.scope, &ctx.plan.exclusions, ctx.cancel, self.history)
+            .map_err(|_| "secrets")
+    }
+}
 
 impl Scanner for SourceCache {
     fn descriptor(&self) -> Engine {
