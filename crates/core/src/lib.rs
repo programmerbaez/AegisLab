@@ -12,5 +12,5 @@ pub struct AppStatus {
 }
 pub fn status() -> AppStatus {
     AppStatus { version: env!("CARGO_PKG_VERSION"), platform: std::env::consts::OS,
-        architecture: std::env::consts::ARCH, database_ready: true, phase: 1 }
+        architecture: std::env::consts::ARCH, database_ready: true, phase: 2 }
 }

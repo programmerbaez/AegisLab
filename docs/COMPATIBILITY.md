@@ -1,4 +1,8 @@
 # Compatibilidad
-Objetivos: macOS 12+ Intel y Apple Silicon; Windows 10+ x64; ARM64 adicional. Ninguna plataforma ha sido compilada o probada aún. Configuración de Tauri fija mínimo macOS 12.0 y Vite apunta a Safari 15. Las versiones directas son candidatas fijadas; no se ha resuelto el grafo transitivo. No afirmar compatibilidad hasta probarla.
+Objetivos: macOS 12+ Intel y Apple Silicon; Windows 10+ x64; ARM64 adicional. Tauri fija macOS 12.0 como mínimo. Vite apunta a Safari 15 y Chrome 100; Browserslist aplica los mismos mínimos a Autoprefixer. Los diálogos usan ARIA y gestión explícita de foco, sin depender de `showModal()` ni `inert` en las primeras versiones de Monterey.
+
+Lucide React 0.468.0 (ISC, con partes de Feather bajo MIT) admite React 18 y proporciona SVG escalables sin fuentes ni servicios externos. ESLint 10, @eslint/js y typescript-eslint (MIT) solo intervienen en desarrollo: permiten comprobar TypeScript y JSX con Node 22.13+ de la rama 22. Conservar `package-lock.json` y `Cargo.lock` para reproducir las versiones verificadas.
+
+Comprobación local: macOS 12.7.6 Intel, Safari instalado 17.6, SDK 13.1. Se cargó `dist/` en WKWebView del sistema en 1100×720 y 720×520. El binario de desarrollo indica `minos 12.0` según `vtool -show-build`. No equivale a una prueba en Safari 15 original, Apple Silicon ni WebView2.
 
 Referencias oficiales: https://v2.tauri.app/start/prerequisites/ ; https://v2.tauri.app/reference/config/ ; https://v2.tauri.app/reference/webview-versions/

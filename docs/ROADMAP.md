@@ -1,6 +1,6 @@
 # Roadmap
-01. Arquitectura (implementación inicial, validación pendiente)
-02. Interfaz profesional
+01. Arquitectura (compilación local verificada en Monterey Intel)
+02. Interfaz profesional (implementada; registro de sesión)
 03. Persistencia avanzada y asistente
 04. Detector universal
 05. Orquestador
