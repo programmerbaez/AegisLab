@@ -11,6 +11,10 @@ El escritorio carga estado, preferencias, proyectos y rutas gestionadas antes de
 
 `database.rs` coordina las transacciones y los repositorios `projects.rs` y `settings.rs`; `snapshots.rs` valida, publica y recupera copias. El registro guarda nombre y ruta sin inspeccionar el proyecto ni conceder acceso a su contenido. Las auditorías siguen vacías. El IPC de mantenimiento no admite destinos arbitrarios. [Esquema y ciclo de vida](DATABASE.md).
 
+## Detección de proyectos · Fase 04
+
+`crates/core/src/detection/` separa `walk.rs` (recorrido seguro y caché), `rules.rs` (clasificación por nombre y manifiesto) y `mod.rs` (`Detector`, resumen y contrato serializable). El `Detector` valida la raíz registrada y las exclusiones, recorre con `cap-std`/`cap-fs-ext` sin seguir enlaces ni salir del árbol, respeta `.gitignore` con `ignore`, aplica límites y solo conserva la caché si el resumen termina. Las tecnologías se derivan de evidencia real: confirmadas cuando el manifiesto o la configuración lo demuestran, probables cuando la evidencia es débil. `src-tauri` serializa las detecciones con un mutex asíncrono y una bandera de cancelación; la interfaz muestra alcance, tecnologías, inventario y repositorio. No se ejecuta código del proyecto.
+
 ### Decisiones visuales
 
 - Tipografía del sistema y superficies neutras. El azul identifica selección y acciones principales, el verde indica disponibilidad comprobada y el rojo señala errores o acciones destructivas. Los estados incluyen texto.

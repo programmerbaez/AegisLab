@@ -1,26 +1,28 @@
-# Estado — Fase 03
+# Estado — Fase 04
 
-Persistencia local y asistente implementados. En escritorio se guardan las preferencias y el registro autorizado de proyectos en SQLite. El asistente acepta español e inglés, no requiere conexión, cuentas ni claves. Incluye términos y privacidad, tema, destino de copias, límites de recursos y copia automática opcional. Configuración permite importar/exportar JSON, restaurar valores iniciales, crear copias y vaciar la caché. [Esquema, ubicación y recuperación](DATABASE.md).
+Detector universal de proyectos locales implementado en el núcleo Rust. Desde la interfaz se registran, editan, retiran y seleccionan proyectos; retirar uno del registro no borra sus archivos. La detección lee solo la carpeta autorizada y resume lenguajes, tecnologías con evidencia (confirmadas o probables), gestores, manifiestos, archivos de bloqueo, configuraciones, bases de datos, servicios, pruebas, carpetas, Git con rama y commit, tamaño y archivos relevantes. Reconoce proyectos multilenguaje y monorepos, aplica exclusiones por proyecto durante la sesión, respeta `.gitignore` y excluye por defecto `node_modules`, `target`, `vendor`, `dist` y cachés. Usa caché incremental por archivo, límites de profundidad, entradas, carpetas y tamaño, y admite cancelación. Nunca ejecuta scripts, binarios ni comandos del proyecto. [Decisiones de arquitectura](ARCHITECTURE.md).
 
-No se leen los archivos de proyectos ni se ejecutan auditorías. Los límites solo se guardan. La base permanece en datos de aplicación; el destino configurable es para copias. La fase 04 no se ha iniciado.
+La raíz y sus componentes deben ser reales (sin enlaces simbólicos), se rechazan enlaces duros, archivos especiales y cambios de punto de montaje, y solo se lee `.git` como directorio. Exclusiones y caché no se persisten entre ejecuciones. No se leen `.gitignore` de directorios padre fuera de la raíz. Las auditorías siguen vacías.
 
-## Verificación de fase 03 · macOS Monterey 12.7.6 Intel
+Si no se puede aplicar íntegramente un `.gitignore`, se omite ese subárbol y se indica que los resultados son parciales. Límites: 32 niveles, 50 000 entradas, 5 000 carpetas, 512 KiB por manifiesto o configuración y 32 MiB de lectura por detección. El tamaño mostrado suma los archivos incluidos, no los bytes leídos. Una cancelación al cambiar de raíz conserva la última caché válida.
 
-- `npm run lint`, `npm run typecheck`, `npm run build` correctos.
-- `cargo fmt --all --check`, `cargo test --workspace --locked` (10 pruebas del núcleo y 5 de escritorio), `cargo clippy --workspace --all-targets --locked` y `cargo build --locked -p aegislab --features custom-protocol` correctos. Se probaron migración y reversión, claves foráneas, corrupción y cuarentena, copias inválidas, versiones futuras, bloqueo, enlaces, limpieza acotada, rotación e intercambio JSON.
-- Dos ejecuciones de Tauri con HOME e identificador aislados, interfaz de producción a 720×520 y un script de prueba temporal con permiso adicional de cierre solo en el entorno de prueba. Primera ejecución: selección de inglés, aceptación obligatoria, tema oscuro, rechazo de CPU inválida, CPU 31 %, memoria 1024 MiB, finalización y registro de un proyecto de prueba. Cierre normal y nueva ejecución: sin asistente, tema e idioma aplicados, límites y proyecto recuperados por IPC. Se probaron por IPC exportación, restauración de predeterminados, importación, limpieza y copia manual. Tras ambos cierres se verificaron `integrity_check`, preferencias y proyectos tanto en la base como en la copia local automática. La compilación final no incorpora la instrumentación.
-- Pendiente: Windows, Apple Silicon, Safari 15 original, VoiceOver y permisos reales de Documentos en equipos con sincronización. No se generaron instaladores.
+Las configuraciones vacías de Angular, Tauri o Docker solo aportan indicios. Se confirma la tecnología con dependencias declaradas o con contenido estructurado reconocible. Compose reconoce servicios en bloques, no expande variables ni interpreta todo YAML. La detección de monorepos es heurística: reconoce espacios de trabajo, varios directorios de paquetes o un manifiesto en la raíz y otro del mismo tipo en un subdirectorio.
+
+## Verificación de fase 04 · macOS Monterey 12.7.6 Intel
+
+- `npm run lint`, `npm run typecheck` y `npm run build` correctos.
+- `cargo fmt --all --check`, `cargo test --workspace --locked` (35 pruebas), `cargo clippy --workspace --all-targets --locked` y `cargo build --locked -p aegislab --features custom-protocol` correctos. El único aviso es el campo `authors` sin usar.
+- Fixtures temporales para Rust, Tauri, Swift, PHP, Laravel, React, Vite, Node.js, Express, Vue, Angular, Python, Django, Flask, Java, C, C++, Docker y web tradicional. Regresiones: `.gitignore` incompleto, enlaces, límites de lectura y servicios, rutas con espacios finales, monorepos, caché incremental, cancelación al cambiar de proyecto y conservación de archivos al retirar el registro.
+
+### Verificación nativa anterior a estos últimos ajustes
+
+- Dos ejecuciones de Tauri con HOME e identificador aislados y un script temporal con permiso adicional de cierre solo en el entorno de prueba. Interfaz de producción a 720×520: alta, edición, exclusiones, selección y detección de un proyecto de prueba con React/Vite, Rust, `.gitignore`, Git en rama `phase4`, monorepo y caché reutilizada; idiomas detectados sin falsos positivos, enlace simbólico no recorrido, retirada sin borrar fixtures y ancho sin desbordamiento. La compilación final no incorpora la instrumentación.
+- Pendiente: Windows, Apple Silicon, Safari 15 original y un proyecto real grande. No se generaron instaladores.
+
+## Histórico · Fase 03
+
+Persistencia local en SQLite y asistente de primera ejecución bilingüe, sin conexión, cuentas ni claves. Preferencias y registro de proyectos autorizados en la base de datos de la aplicación; Configuración importa/exporta JSON, restaura valores iniciales, crea copias y vacía la caché. En la fase 03 no se leían archivos de proyectos. Se verificaron migraciones y recuperación ante corrupción, copias, rotación de logs y dos ejecuciones reales con reapertura conservando datos. [Esquema y recuperación](DATABASE.md). Pendiente entonces: Windows, Apple Silicon, Safari 15, VoiceOver y permisos de Documentos; no hubo instaladores.
 
 ## Histórico · Fase 02
 
-Interfaz implementada en React, TypeScript, Tailwind CSS y Lucide. Inicio, Proyectos y Configuración operativos. Las otras 14 secciones indican «No disponible». No hay motores, estadísticas ni resultados simulados. Las últimas auditorías se muestran como estado vacío.
-
-En esa fase el registro solo duraba la sesión. Decisiones visuales y de accesibilidad en [ARCHITECTURE.md](ARCHITECTURE.md).
-
-### Verificación en macOS Monterey 12.7.6 Intel
-
-- Base de fase 01: `npm run build` correcto. Generados y revisados `package-lock.json` y `Cargo.lock`. La primera resolución Rust mezcló `tauri-build` 2.0.6 con `tauri-utils` 2.10.4 (E0061/E0308). Se fijaron en el lock las versiones de referencia de Tauri 2.3.1: utils 2.2.0, macros y codegen 2.0.5, runtime 2.4.0 y runtime-wry 2.4.1.
-- Node 22.21.0: `npm run lint`, `npm run typecheck`, `npm run build` y `git diff --check` correctos. ESLint excluye artefactos generados de Vite y Cargo.
-- `cargo test --workspace --locked`: 2 pruebas correctas (SQLite en memoria y rechazo de tema inválido). `cargo build --locked -p aegislab --features custom-protocol` y `cargo clippy --workspace --all-targets --locked`: código 0; único aviso de Cargo por `workspace.package.authors` sin usar.
-- WKWebView del sistema, compilación de producción servida en loopback, 1100×720 y 720×520: se verificaron las 17 vistas, ancho sin desbordamiento horizontal, plegado, temas, notificaciones, rechazo de ruta relativa, alta y retirada con confirmación, foco, Tab y Escape. Se comprobó el error, reintento y carga con fallo IPC simulado fuera de la aplicación. Se revisó una captura a escala 2×.
-- `cargo fmt --all --check` devuelve 1 por diferencias de formato ya presentes en los cuatro archivos Rust de la fase 01. No se reformateó código ajeno a la interfaz.
+Interfaz en React, TypeScript, Tailwind CSS y Lucide. Inicio, Proyectos y Configuración operativos; las otras 14 secciones indican «No disponible», sin motores ni resultados simulados. El registro solo duraba la sesión. [Decisiones visuales](ARCHITECTURE.md). Verificada en WKWebView a 1100×720 y 720×520; pendiente Safari 15, Apple Silicon y Windows.

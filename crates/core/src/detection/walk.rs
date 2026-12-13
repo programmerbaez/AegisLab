@@ -1,0 +1,799 @@
+use super::rules::{classify, needs_content, Facts};
+use cap_fs_ext::{DirExt, FollowSymlinks, MetadataExt, OpenOptionsFollowExt, OsMetadataExt};
+use cap_std::{
+    ambient_authority,
+    fs::{Dir, File, Metadata, OpenOptions},
+    time::SystemTime,
+};
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use std::{
+    collections::HashMap,
+    io::{self, Read},
+    path::{Component, Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+const MAX_DEPTH: usize = 32;
+const MAX_ENTRIES: usize = 50_000;
+const MAX_FOLDERS: usize = 5_000;
+const MAX_FILE: u64 = 512 * 1024;
+const MAX_TOTAL: u64 = 32 * 1024 * 1024;
+const ROOT_ERROR: &str = "No se puede abrir el directorio autorizado de forma segura.";
+const FILTER_ERROR: &str = "Patrones de exclusión no válidos.";
+
+#[derive(Default)]
+pub(super) struct Scan {
+    pub files: HashMap<String, Cached>,
+    pub folders: Vec<String>,
+    pub skipped: usize,
+    pub limited: bool,
+    pub reused: usize,
+    pub git: bool,
+    pub branch: Option<String>,
+    pub commit: Option<String>,
+}
+
+#[derive(Clone)]
+pub(super) struct Cached {
+    pub size: u64,
+    pub facts: Facts,
+    stamp: Option<Stamp>,
+}
+
+#[derive(Clone, PartialEq)]
+struct Stamp {
+    size: u64,
+    modified: SystemTime,
+    device: u64,
+    inode: u64,
+    #[cfg(unix)]
+    changed: (i64, i64),
+}
+
+impl Stamp {
+    // On Windows the link count and identity require handle-based metadata.
+    fn from_file(file: &File) -> Option<Self> {
+        let m = file.metadata().ok()?;
+        if !m.is_file() || linked(&m) || MetadataExt::nlink(&m) != 1 {
+            return None;
+        }
+        Some(Self {
+            size: m.len(),
+            modified: m.modified().ok()?,
+            device: MetadataExt::dev(&m),
+            inode: MetadataExt::ino(&m),
+            #[cfg(unix)]
+            changed: (m.ctime(), m.ctime_nsec()),
+        })
+    }
+}
+
+fn linked(m: &Metadata) -> bool {
+    #[cfg(windows)]
+    if m.file_attributes() & 0x400 != 0 {
+        return true; // FILE_ATTRIBUTE_REPARSE_POINT, including junctions.
+    }
+    m.file_type().is_symlink()
+}
+
+fn valid_name(name: &str) -> bool {
+    #[cfg(windows)]
+    {
+        let stem = name
+            .split('.')
+            .next()
+            .unwrap_or_default()
+            .trim_end()
+            .to_ascii_uppercase();
+        if name.ends_with(['.', ' '])
+            || name.contains([':', '*', '?', '<', '>', '"', '|'])
+            || matches!(
+                stem.as_str(),
+                "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+            )
+            || ["COM", "LPT"].iter().any(|prefix| {
+                stem.strip_prefix(prefix).is_some_and(|s| {
+                    matches!(
+                        s,
+                        "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+                    )
+                })
+            })
+        {
+            return false;
+        }
+    }
+    !matches!(name, "" | "." | "..")
+        && !name.contains(['/', '\\'])
+        && !name.chars().any(char::is_control)
+}
+
+fn open_component(parent: &Dir, name: &str) -> Option<Dir> {
+    if !valid_name(name) {
+        return None;
+    }
+    let m = parent.symlink_metadata(name).ok()?;
+    if linked(&m) || !m.is_dir() {
+        return None;
+    }
+    let child = parent.open_dir_nofollow(name).ok()?;
+    let opened = child.dir_metadata().ok()?;
+    #[cfg(unix)]
+    if MetadataExt::dev(&opened) != MetadataExt::dev(&m)
+        || MetadataExt::ino(&opened) != MetadataExt::ino(&m)
+    {
+        return None;
+    }
+    (!linked(&opened) && opened.is_dir()).then_some(child)
+}
+
+fn child_dir(parent: &Dir, name: &str) -> Option<Dir> {
+    let child = open_component(parent, name)?;
+    #[cfg(unix)]
+    if MetadataExt::dev(&parent.dir_metadata().ok()?)
+        != MetadataExt::dev(&child.dir_metadata().ok()?)
+    {
+        return None;
+    }
+    Some(child)
+}
+
+fn check(cancel: &AtomicBool) -> Result<(), String> {
+    if cancel.load(Ordering::Relaxed) {
+        Err("cancelled".into())
+    } else {
+        Ok(())
+    }
+}
+
+fn root_dir(path: &Path, cancel: &AtomicBool) -> Result<Dir, String> {
+    if !path.is_absolute() || path.parent().is_none() {
+        return Err(ROOT_ERROR.into());
+    }
+    // Only the volume anchor uses ambient authority. Resolve one name at a time.
+    let mut parts = path.components();
+    let mut anchor = PathBuf::new();
+    #[cfg(windows)]
+    match parts.next() {
+        Some(Component::Prefix(p))
+            if matches!(
+                p.kind(),
+                std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)
+            ) =>
+        {
+            anchor.push(p.as_os_str())
+        }
+        _ => return Err(ROOT_ERROR.into()),
+    }
+    match parts.next() {
+        Some(Component::RootDir) => anchor.push(std::path::MAIN_SEPARATOR_STR),
+        _ => return Err(ROOT_ERROR.into()),
+    }
+    let mut dir = Dir::open_ambient_dir(anchor, ambient_authority()).map_err(|_| ROOT_ERROR)?;
+    let mut parts = parts.peekable();
+    while let Some(part) = parts.next() {
+        check(cancel)?;
+        let Component::Normal(name) = part else {
+            return Err(ROOT_ERROR.into());
+        };
+        let name = name.to_str().ok_or(ROOT_ERROR)?;
+        dir = if parts.peek().is_none() {
+            child_dir(&dir, name)
+        } else {
+            open_component(&dir, name)
+        }
+        .ok_or(ROOT_ERROR)?;
+    }
+    Ok(dir)
+}
+
+fn regular(dir: &Dir, name: &str, m: &Metadata) -> Option<(File, Stamp)> {
+    if !valid_name(name) || linked(m) || !m.is_file() {
+        return None;
+    }
+    let mut options = OpenOptions::new();
+    options.read(true).follow(FollowSymlinks::No);
+    #[cfg(unix)]
+    {
+        use cap_fs_ext::OpenOptionsExt;
+        if MetadataExt::nlink(m) != 1
+            || MetadataExt::dev(m) != MetadataExt::dev(&dir.dir_metadata().ok()?)
+        {
+            return None;
+        }
+        options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY);
+    }
+    let file = dir.open_with(name, &options).ok()?;
+    let stamp = Stamp::from_file(&file)?;
+    #[cfg(unix)]
+    if stamp.device != MetadataExt::dev(m) || stamp.inode != MetadataExt::ino(m) {
+        return None;
+    }
+    Some((file, stamp))
+}
+
+struct Walker<'a> {
+    cancel: &'a AtomicBool,
+    previous: &'a HashMap<String, Cached>,
+    user: Gitignore,
+    ignores: Vec<Gitignore>,
+    entries: usize,
+    bytes: u64,
+    patterns: usize,
+    result: Scan,
+}
+
+pub(super) fn scan(
+    root: &Path,
+    exclusions: &[String],
+    cancel: &AtomicBool,
+    previous: &HashMap<String, Cached>,
+) -> Result<Scan, String> {
+    check(cancel)?;
+    let dir = root_dir(root, cancel)?;
+    let mut user = GitignoreBuilder::new(".");
+    if exclusions.len() > 64 {
+        return Err(FILTER_ERROR.into());
+    }
+    for line in exclusions {
+        check(cancel)?;
+        if line.len() > 256 {
+            return Err(FILTER_ERROR.into());
+        }
+        user.add_line(None, line).map_err(|_| FILTER_ERROR)?;
+    }
+    let mut walker = Walker {
+        cancel,
+        previous,
+        user: user.build().map_err(|_| FILTER_ERROR)?,
+        ignores: Vec::new(),
+        entries: 0,
+        bytes: 0,
+        patterns: 0,
+        result: Scan::default(),
+    };
+    walker.visit(&dir, "", 0)?;
+    check(cancel)?;
+    Ok(walker.result)
+}
+
+fn excluded(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        ".git"
+            | ".hg"
+            | ".svn"
+            | "node_modules"
+            | "bower_components"
+            | "vendor"
+            | "target"
+            | "dist"
+            | "build"
+            | "out"
+            | "coverage"
+            | ".next"
+            | ".nuxt"
+            | ".cache"
+            | "__pycache__"
+            | ".pytest_cache"
+            | ".mypy_cache"
+            | ".ruff_cache"
+            | ".tox"
+            | ".venv"
+            | "venv"
+            | ".gradle"
+            | ".idea"
+            | ".turbo"
+            | ".parcel-cache"
+            | ".yarn"
+            | ".pnpm-store"
+            | ".npm"
+            | ".cargo"
+            | ".terraform"
+            | ".dart_tool"
+            | ".angular"
+            | ".svelte-kit"
+            | ".ds_store"
+            | "pods"
+    )
+}
+
+impl Walker<'_> {
+    fn limit(&mut self) {
+        self.result.limited = true;
+        self.result.skipped += 1;
+    }
+
+    fn text(&mut self, mut file: File, stamp: &Stamp, limit: u64) -> Option<String> {
+        if stamp.size > limit || stamp.size > MAX_TOTAL - self.bytes {
+            self.limit();
+            return None;
+        }
+        let mut bytes = vec![0; stamp.size as usize];
+        for chunk in bytes.chunks_mut(8192) {
+            if self.cancel.load(Ordering::Relaxed) {
+                return None;
+            }
+            self.bytes += chunk.len() as u64;
+            if file.read_exact(chunk).is_err() || chunk.contains(&0) {
+                self.result.skipped += 1;
+                return None;
+            }
+        }
+        if Stamp::from_file(&file).as_ref() != Some(stamp) {
+            self.result.skipped += 1;
+            return None;
+        }
+        String::from_utf8(bytes)
+            .map_err(|_| self.result.skipped += 1)
+            .ok()
+    }
+
+    fn load_ignores(&mut self, dir: &Dir, prefix: &str) -> Result<bool, String> {
+        let meta = match dir.symlink_metadata(".gitignore") {
+            Ok(m) => m,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(true),
+            Err(_) => {
+                self.limit();
+                return Ok(false);
+            }
+        };
+        let path = format!("{prefix}.gitignore");
+        if self.user.matched(&path, false).is_ignore() {
+            self.limit();
+            return Ok(false);
+        }
+        let Some((file, stamp)) = regular(dir, ".gitignore", &meta) else {
+            self.limit();
+            return Ok(false);
+        };
+        let Some(text) = self.text(file, &stamp, 32 * 1024) else {
+            check(self.cancel)?;
+            self.result.limited = true;
+            return Ok(false);
+        };
+        let mut builder = GitignoreBuilder::new(if prefix.is_empty() { "." } else { prefix });
+        for (index, line) in text.lines().enumerate() {
+            check(self.cancel)?;
+            if index >= 512 || line.len() > 512 || self.patterns >= 4096 {
+                self.limit();
+                return Ok(false);
+            }
+            self.patterns += 1;
+            if builder.add_line(None, line).is_err() {
+                self.limit();
+                return Ok(false);
+            }
+        }
+        let Ok(ignore) = builder.build() else {
+            self.limit();
+            return Ok(false);
+        };
+        self.ignores.push(ignore);
+        Ok(true)
+    }
+
+    fn ignored(&self, path: &str, is_dir: bool) -> bool {
+        self.user.matched(path, is_dir).is_ignore()
+            || self
+                .ignores
+                .iter()
+                .rev()
+                .map(|g| g.matched(path, is_dir))
+                .find(|m| !m.is_none())
+                .is_some_and(|m| m.is_ignore())
+    }
+
+    fn visit(&mut self, dir: &Dir, prefix: &str, depth: usize) -> Result<(), String> {
+        check(self.cancel)?;
+        let entries = match dir.entries() {
+            Ok(entries) => entries,
+            Err(_) if depth == 0 => return Err(ROOT_ERROR.into()),
+            Err(_) => {
+                self.result.skipped += 1;
+                return Ok(());
+            }
+        };
+        let levels = self.ignores.len();
+        if !self.load_ignores(dir, prefix)? {
+            return Ok(());
+        }
+        if depth == 0 {
+            self.git(dir);
+        } else {
+            self.result
+                .folders
+                .push(prefix.trim_end_matches('/').into());
+        }
+        for entry in entries {
+            check(self.cancel)?;
+            if self.entries >= MAX_ENTRIES {
+                self.limit();
+                break;
+            }
+            self.entries += 1;
+            let Some(name) = entry.ok().and_then(|e| e.file_name().into_string().ok()) else {
+                self.result.skipped += 1;
+                continue;
+            };
+            if !valid_name(&name) || excluded(&name) {
+                self.result.skipped += 1;
+                continue;
+            }
+            if prefix.len() + name.len() > 1024 {
+                self.limit();
+                continue;
+            }
+            let path = format!("{prefix}{name}");
+            let Ok(meta) = dir.symlink_metadata(&name) else {
+                self.result.skipped += 1;
+                continue;
+            };
+            if linked(&meta) || self.ignored(&path, meta.is_dir()) {
+                self.result.skipped += 1;
+                continue;
+            }
+            if meta.is_dir() {
+                if depth >= MAX_DEPTH || self.result.folders.len() >= MAX_FOLDERS {
+                    self.limit();
+                } else if let Some(child) = child_dir(dir, &name) {
+                    self.visit(&child, &format!("{path}/"), depth + 1)?;
+                } else {
+                    self.result.skipped += 1;
+                }
+            } else if let Some((file, stamp)) = regular(dir, &name, &meta) {
+                self.record(path, &name, file, stamp);
+            } else {
+                self.result.skipped += 1;
+            }
+        }
+        self.ignores.truncate(levels);
+        Ok(())
+    }
+
+    fn record(&mut self, path: String, name: &str, file: File, stamp: Stamp) {
+        if let Some(old) = self
+            .previous
+            .get(&path)
+            .filter(|c| c.stamp.as_ref() == Some(&stamp))
+        {
+            self.result.files.insert(path, old.clone());
+            self.result.reused += 1;
+            return;
+        }
+        let read = !name.to_ascii_lowercase().starts_with(".env") && needs_content(&path);
+        let text = if read {
+            self.text(file, &stamp, MAX_FILE)
+        } else {
+            None
+        };
+        let facts = classify(&path, text.as_deref());
+        self.result.files.insert(
+            path,
+            Cached {
+                size: stamp.size,
+                facts,
+                stamp: (!read || text.is_some()).then_some(stamp),
+            },
+        );
+    }
+
+    fn git_text(&mut self, dir: &Dir, path: &str, limit: u64) -> Option<String> {
+        let mut parent = None;
+        let mut prefix = String::from(".git");
+        let mut parts = path.split('/').peekable();
+        while let Some(name) = parts.next() {
+            if self.cancel.load(Ordering::Relaxed) || !valid_name(name) {
+                return None;
+            }
+            prefix.push('/');
+            prefix.push_str(name);
+            let is_dir = parts.peek().is_some();
+            if self.user.matched(&prefix, is_dir).is_ignore() {
+                return None;
+            }
+            let current = parent.as_ref().unwrap_or(dir);
+            if !is_dir {
+                let meta = current.symlink_metadata(name).ok()?;
+                let (file, stamp) = regular(current, name, &meta)?;
+                return self.text(file, &stamp, limit);
+            }
+            parent = Some(child_dir(current, name)?);
+        }
+        None
+    }
+
+    fn git(&mut self, root: &Dir) {
+        if self.user.matched(".git", true).is_ignore() {
+            return;
+        }
+        let Some(dir) = child_dir(root, ".git") else {
+            return;
+        };
+        self.result.git = true;
+        let Some(head) = self.git_text(&dir, "HEAD", 1024) else {
+            return;
+        };
+        let head = head.trim_end();
+        let Some(branch) = head.strip_prefix("ref: refs/heads/") else {
+            self.result.commit = oid(head);
+            return;
+        };
+        if branch.len() > 256
+            || branch.starts_with('-')
+            || branch.contains("..")
+            || branch.contains("@{")
+            || branch.contains([' ', '~', '^', ':', '?', '*', '['])
+            || branch.split('/').count() > MAX_DEPTH
+            || branch.split('/').any(|s| {
+                !valid_name(s) || s.starts_with('.') || s.ends_with('.') || s.ends_with(".lock")
+            })
+        {
+            return;
+        }
+        self.result.branch = Some(branch.to_owned());
+        let reference = format!("refs/heads/{branch}");
+        if let Some(value) = self.git_text(&dir, &reference, 128) {
+            self.result.commit = oid(value.trim_end());
+        } else if let Some(packed) = self.git_text(&dir, "packed-refs", MAX_FILE) {
+            for line in packed.lines() {
+                if self.cancel.load(Ordering::Relaxed) {
+                    return;
+                }
+                if let Some((hash, name)) = line.split_once(' ') {
+                    if name == reference {
+                        self.result.commit = oid(hash);
+                        return;
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn oid(value: &str) -> Option<String> {
+    (matches!(value.len(), 40 | 64) && value.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| value.to_ascii_lowercase())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn fixture() -> (tempfile::TempDir, PathBuf) {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap().join("project");
+        fs::create_dir(&root).unwrap();
+        (tmp, root)
+    }
+
+    fn run(root: &Path) -> Scan {
+        scan(root, &[], &AtomicBool::new(false), &HashMap::new()).unwrap()
+    }
+
+    #[test]
+    fn local_filters_and_user_precedence() {
+        let (_tmp, root) = fixture();
+        fs::write(root.parent().unwrap().join(".gitignore"), "*").unwrap();
+        fs::write(root.join(".gitignore"), "*.js\n/root.rs\n").unwrap();
+        for dir in [
+            "src",
+            "node_modules",
+            "dist",
+            ".cache",
+            "vendor",
+            "target",
+            "private",
+        ] {
+            fs::create_dir(root.join(dir)).unwrap();
+            fs::write(root.join(dir).join("root.rs"), "").unwrap();
+        }
+        fs::write(
+            root.join("src/.gitignore"),
+            "!keep.js\n!secret.js\n/hide.rs",
+        )
+        .unwrap();
+        for file in [
+            "src/keep.js",
+            "src/drop.js",
+            "src/secret.js",
+            "src/hide.rs",
+            "root.rs",
+        ] {
+            fs::write(root.join(file), "").unwrap();
+        }
+        let result = scan(
+            &root,
+            &["private/".into(), "secret.js".into()],
+            &AtomicBool::new(false),
+            &HashMap::new(),
+        )
+        .unwrap();
+        assert_eq!(result.folders, ["src"]);
+        assert!(result.files.contains_key("src/keep.js"));
+        assert!(result.files.contains_key("src/root.rs"));
+        for file in ["src/drop.js", "src/secret.js", "src/hide.rs", "root.rs"] {
+            assert!(!result.files.contains_key(file));
+        }
+    }
+
+    #[test]
+    fn incomplete_ignores_skip_only_the_affected_subtree() {
+        let (_tmp, root) = fixture();
+        fs::write(root.join("ok.rs"), "").unwrap();
+        let sub = root.join("sub");
+        fs::create_dir_all(sub.join("nested")).unwrap();
+        fs::write(sub.join("nested/private.rs"), "").unwrap();
+        for rules in [
+            vec![0xff],
+            vec![0],
+            vec![b'#'; 32 * 1024 + 1],
+            vec![b'a'; 513],
+            "#\n".repeat(513).into_bytes(),
+            b"other.rs\n[z-a]\n".to_vec(),
+        ] {
+            fs::write(sub.join(".gitignore"), rules).unwrap();
+            let result = run(&root);
+            assert!(result.limited && result.skipped == 1);
+            assert!(result.folders.is_empty());
+            assert_eq!(result.files.len(), 1);
+            assert!(result.files.contains_key("ok.rs"));
+        }
+    }
+
+    #[test]
+    fn excluded_ignore_file_blocks_scan_only_when_present() {
+        let (_tmp, root) = fixture();
+        fs::write(root.join("private.rs"), "").unwrap();
+        let filtered = || {
+            scan(
+                &root,
+                &[".gitignore".into()],
+                &AtomicBool::new(false),
+                &HashMap::new(),
+            )
+            .unwrap()
+        };
+        assert!(filtered().files.contains_key("private.rs"));
+        fs::write(root.join(".gitignore"), "private.rs").unwrap();
+        let result = filtered();
+        assert!(result.limited && result.files.is_empty());
+    }
+
+    #[test]
+    fn hard_links_and_volume_root_are_rejected() {
+        let (_tmp, root) = fixture();
+        let outside = root.parent().unwrap().join("outside");
+        fs::write(&outside, "{}").unwrap();
+        fs::hard_link(outside, root.join("package.json")).unwrap();
+        assert!(run(&root).files.is_empty());
+        assert!(root_dir(root.ancestors().last().unwrap(), &AtomicBool::new(false)).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_and_special_files_are_rejected() {
+        use std::os::unix::{fs::symlink, net::UnixListener};
+        let (_tmp, root) = fixture();
+        let parent = root.parent().unwrap();
+        let alias = parent.join("alias");
+        symlink(&root, &alias).unwrap();
+        fs::create_dir(root.join("sub")).unwrap();
+        for path in [&alias, &alias.join("sub")] {
+            assert!(scan(path, &[], &AtomicBool::new(false), &HashMap::new()).is_err());
+        }
+        let outside = parent.join("outside");
+        fs::write(&outside, "*").unwrap();
+        symlink(&outside, root.join("package.json")).unwrap();
+        symlink(parent, root.join("escape")).unwrap();
+        symlink(parent, root.join(".git")).unwrap();
+        let _socket = UnixListener::bind(root.join("sock")).unwrap();
+        fs::write(root.join("ok.rs"), "").unwrap();
+        let result = run(&root);
+        assert!(!result.git);
+        assert_eq!(result.folders, ["sub"]);
+        assert_eq!(result.files.len(), 1);
+        assert!(result.files.contains_key("ok.rs"));
+        symlink(&outside, root.join(".gitignore")).unwrap();
+        let blocked = run(&root);
+        assert!(blocked.limited && blocked.files.is_empty() && blocked.folders.is_empty());
+    }
+
+    #[test]
+    fn git_loose_packed_detached_and_invalid_refs() {
+        let (_tmp, root) = fixture();
+        let git = root.join(".git");
+        fs::write(&git, "gitdir: ../outside").unwrap();
+        assert!(!run(&root).git);
+        fs::remove_file(&git).unwrap();
+        fs::create_dir_all(git.join("refs/heads/topic")).unwrap();
+        let hash = "a".repeat(40);
+        fs::write(git.join("HEAD"), "ref: refs/heads/topic/test\n").unwrap();
+        fs::write(
+            git.join("packed-refs"),
+            format!("{hash} refs/heads/topic/test\n"),
+        )
+        .unwrap();
+        let packed = run(&root);
+        assert!(packed.git && packed.files.is_empty());
+        assert_eq!(packed.branch.as_deref(), Some("topic/test"));
+        assert_eq!(packed.commit.as_ref(), Some(&hash));
+        let loose = "b".repeat(64);
+        fs::write(git.join("refs/heads/topic/test"), &loose).unwrap();
+        assert_eq!(run(&root).commit, Some(loose));
+        fs::write(git.join("HEAD"), &hash).unwrap();
+        let detached = run(&root);
+        assert_eq!(detached.branch, None);
+        assert_eq!(detached.commit, Some(hash));
+        fs::write(git.join("HEAD"), "ref: refs/heads/../../config").unwrap();
+        assert_eq!(run(&root).branch, None);
+    }
+
+    #[test]
+    fn incremental_changes_and_removal() {
+        let (_tmp, root) = fixture();
+        for name in ["a.rs", "b.rs", "package.json"] {
+            fs::write(root.join(name), "{}").unwrap();
+        }
+        let first = run(&root);
+        fs::remove_file(root.join("a.rs")).unwrap();
+        fs::write(root.join("package.json"), "{\"name\":\"x\"}").unwrap();
+        let second = scan(&root, &[], &AtomicBool::new(false), &first.files).unwrap();
+        assert_eq!(second.reused, 1);
+        assert_eq!(second.files.len(), 2);
+        assert_eq!(second.files["package.json"].size, 12);
+        assert!(!second.files.contains_key("a.rs"));
+    }
+
+    #[test]
+    fn entry_and_total_budgets_do_not_poison_cache() {
+        let (_tmp, root) = fixture();
+        fs::write(root.join("package.json"), "{}").unwrap();
+        let dir = root_dir(&root, &AtomicBool::new(false)).unwrap();
+        let mut walker = Walker {
+            cancel: &AtomicBool::new(false),
+            previous: &HashMap::new(),
+            user: GitignoreBuilder::new(".").build().unwrap(),
+            ignores: Vec::new(),
+            entries: MAX_ENTRIES,
+            bytes: MAX_TOTAL - 1,
+            patterns: 0,
+            result: Scan::default(),
+        };
+        walker.visit(&dir, "", 0).unwrap();
+        assert!(walker.result.limited && walker.result.files.is_empty());
+        walker.entries = 0;
+        walker.result = Scan::default();
+        walker.visit(&dir, "", 0).unwrap();
+        assert!(walker.result.limited && walker.result.files["package.json"].stamp.is_none());
+        let retry = scan(&root, &[], walker.cancel, &walker.result.files).unwrap();
+        assert!(!retry.limited && retry.files["package.json"].stamp.is_some());
+        assert_eq!(retry.reused, 0);
+    }
+
+    #[test]
+    fn cancellation_depth_and_read_limits() {
+        let (_tmp, root) = fixture();
+        assert_eq!(
+            scan(&root, &[], &AtomicBool::new(true), &HashMap::new())
+                .err()
+                .as_deref(),
+            Some("cancelled")
+        );
+        let deep = root.join("a/".repeat(MAX_DEPTH + 1));
+        fs::create_dir_all(&deep).unwrap();
+        fs::write(deep.join("hidden.rs"), "").unwrap();
+        let big = fs::File::create(root.join("package.json")).unwrap();
+        big.set_len(MAX_FILE + 1).unwrap();
+        fs::write(root.join(".env"), [0xff]).unwrap();
+        let first = run(&root);
+        assert!(first.limited && first.skipped >= 2);
+        assert_eq!(first.folders.len(), MAX_DEPTH);
+        assert_eq!(first.files.len(), 2);
+        assert_eq!(first.files["package.json"].size, MAX_FILE + 1);
+        let second = scan(&root, &[], &AtomicBool::new(false), &first.files).unwrap();
+        assert_eq!(second.reused, 1);
+        assert!(second.limited);
+    }
+}

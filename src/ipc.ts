@@ -14,12 +14,39 @@ export const defaults: Preferences = {
   autoBackup: true, setupComplete: false, storage: 'local',
 };
 export interface Project { id: number; name: string; path: string }
+export interface Detection {
+  languages: string[];
+  technologies: { name: string; confirmed: boolean; evidence: string[] }[];
+  managers: string[];
+  manifests: string[];
+  lockfiles: string[];
+  configs: string[];
+  databases: string[];
+  services: string[];
+  tests: string[];
+  folders: string[];
+  git: boolean;
+  branch: string | null;
+  commit: string | null;
+  totalBytes: number;
+  fileCount: number;
+  relevantFiles: number;
+  monorepo: boolean;
+  reused: number;
+  skipped: number;
+  limited: boolean;
+}
 export interface AppStatus { version: string; platform: string; architecture: string; databaseReady: boolean; phase: number }
 export const getStatus = () => invoke<AppStatus>('app_status');
 export const getPreferences = () => invoke<Preferences>('get_preferences');
 export const setPreferences = (prefs: Preferences) => invoke<Preferences>('set_preferences', { prefs });
 export const getProjects = () => invoke<Project[]>('get_projects');
 export const addProject = (name: string, path: string) => invoke<Project[]>('add_project', { name, path });
+export const updateProject = (id: number, name: string, path: string) =>
+  invoke<Project[]>('update_project', { id, name, path });
+export const detectProject = (id: number, exclusions: string[]) =>
+  invoke<Detection>('detect_project', { id, exclusions });
+export const cancelDetection = () => invoke<void>('cancel_detection');
 export const removeProject = (id: number) => invoke<Project[]>('remove_project', { id });
 export const getStorage = () => invoke<{ local: string; documents: string | null; recovery: string | null }>('get_storage');
 export const backup = () => invoke<void>('backup');

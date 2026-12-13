@@ -2,18 +2,37 @@
 mod files;
 mod preferences;
 
-use aegis_core::{AppStatus, Preferences, Project, Storage, Store};
+use aegis_core::{AppStatus, Detection, Detector, Preferences, Project, Storage, Store};
 use files::{ensure_private_dir, Files};
 use serde::Serialize;
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
 };
 use tauri::{Manager, State};
 use tracing_subscriber::{filter::Targets, prelude::*};
 
 // Un fallo de apertura no debe abortar Tauri ni crear una base vacía.
 struct Database(Result<Store, aegis_core::AppError>);
+
+#[derive(Default)]
+struct Reader {
+    detector: Arc<tauri::async_runtime::Mutex<Detector>>,
+    cancel: AtomicBool,
+}
+
+impl Reader {
+    fn idle(&self) -> Result<impl std::ops::DerefMut<Target = Detector> + Send + 'static, String> {
+        self.detector
+            .clone()
+            .try_lock_owned()
+            .map_err(|_| "Hay una detección en curso".into())
+    }
+}
 
 impl Database {
     fn get(&self) -> Result<&Store, String> {
@@ -130,8 +149,55 @@ async fn add_project(
 }
 
 #[tauri::command]
-async fn remove_project(id: i64, store: State<'_, Database>) -> Result<Vec<Project>, String> {
-    store.get()?.remove_project(id).map_err(|e| e.to_string())
+async fn update_project(
+    id: i64,
+    name: String,
+    path: String,
+    store: State<'_, Database>,
+    reader: State<'_, Reader>,
+) -> Result<Vec<Project>, String> {
+    let mut detector = reader.idle()?;
+    let list = store
+        .get()?
+        .update_project(id, name, path)
+        .map_err(|e| e.to_string())?;
+    *detector = Detector::default();
+    Ok(list)
+}
+
+#[tauri::command]
+async fn remove_project(
+    id: i64,
+    store: State<'_, Database>,
+    reader: State<'_, Reader>,
+) -> Result<Vec<Project>, String> {
+    let mut detector = reader.idle()?;
+    let list = store.get()?.remove_project(id).map_err(|e| e.to_string())?;
+    *detector = Detector::default();
+    Ok(list)
+}
+
+#[tauri::command]
+async fn detect_project(
+    id: i64,
+    exclusions: Vec<String>,
+    app: tauri::AppHandle,
+) -> Result<Detection, String> {
+    let reader = app.state::<Reader>();
+    let mut detector = reader.idle()?;
+    reader.cancel.store(false, Ordering::Relaxed);
+    tauri::async_runtime::spawn_blocking(move || {
+        let reader = app.state::<Reader>();
+        let database = app.state::<Database>();
+        detector.detect(database.get()?, id, &exclusions, &reader.cancel)
+    })
+    .await
+    .map_err(|_| "No se pudo completar la detección")?
+}
+
+#[tauri::command]
+fn cancel_detection(reader: State<'_, Reader>) {
+    reader.cancel.store(true, Ordering::Relaxed);
 }
 
 #[tauri::command]
@@ -142,13 +208,15 @@ async fn backup(store: State<'_, Database>, locations: State<'_, Locations>) -> 
 }
 
 #[tauri::command]
-async fn clear_cache(files: State<'_, Files>) -> Result<(), String> {
+async fn clear_cache(files: State<'_, Files>, reader: State<'_, Reader>) -> Result<(), String> {
+    *reader.idle()? = Detector::default();
     files
         .clear_cache()
         .map_err(|_| "No se pudo vaciar la caché".into())
 }
 
 fn shutdown(app: &tauri::AppHandle) {
+    app.state::<Reader>().cancel.store(true, Ordering::Relaxed);
     let db = app.state::<Database>();
     let locations = app.state::<Locations>();
     if let Ok(store) = db.get() {
@@ -202,13 +270,15 @@ fn main() {
                 recovery,
             });
             app.manage(Database(store));
+            app.manage(Reader::default());
             tracing::info!("Sesión iniciada");
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             app_status, get_storage, get_preferences, set_preferences,
             reset_preferences, export_preferences, import_preferences,
-            get_projects, add_project, remove_project, backup, clear_cache
+            get_projects, add_project, update_project, remove_project,
+            detect_project, cancel_detection, backup, clear_cache
         ])
         .build(tauri::generate_context!());
     match result {

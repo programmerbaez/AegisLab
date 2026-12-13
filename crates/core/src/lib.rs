@@ -1,10 +1,12 @@
 mod database;
+mod detection;
 mod projects;
 mod settings;
 mod snapshots;
 #[cfg(test)]
 mod tests;
 pub use database::{AppError, Store};
+pub use detection::{Detection, Detector};
 pub use projects::Project;
 use serde::Serialize;
 pub use settings::{Language, Preferences, Storage, Theme};
@@ -23,6 +25,6 @@ pub fn status() -> AppStatus {
         platform: std::env::consts::OS,
         architecture: std::env::consts::ARCH,
         database_ready: true,
-        phase: 3,
+        phase: 4,
     }
 }

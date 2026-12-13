@@ -1,17 +1,18 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import {
-  Activity, ArrowUpRight, Bell, Boxes, BrainCircuit, ChartNoAxesCombined,
+  Activity, ArrowLeft, ArrowUpRight, Bell, Boxes, BrainCircuit, ChartNoAxesCombined,
   ChevronRight, CircleCheck, ClipboardList, CodeXml, Cpu, Database,
   FileText, Folder, FolderKanban, History, House, KeyRound, Laptop, LockKeyhole,
-  Network, PanelLeft, Plus, Puzzle, Radar, ScanLine, Settings,
+  Network, PanelLeft, Pencil, Plus, Puzzle, Radar, RefreshCw, ScanLine, Settings, SlidersHorizontal,
   ShieldAlert, Shuffle, Trash2, X, type LucideIcon,
 } from 'lucide-react';
 import {
   addProject, backup, clearCache, defaults, exportPreferences, getPreferences, getProjects,
   getStatus, getStorage, importPreferences, removeProject, resetPreferences, setPreferences,
-  type AppStatus, type Preferences, type Project,
+  cancelDetection, detectProject, updateProject, type AppStatus, type Detection, type Preferences, type Project,
 } from './ipc';
+import { DetectionResults } from './DetectionResults';
 import { Labels, translate, type Label } from './labels';
 import { Recovery, SettingsPanel, Setup, themes, type Operation, type StorageInfo } from './Preferences';
 
@@ -33,7 +34,10 @@ const groups = [
 ] as const;
 type Page = typeof groups[number][1][number][0] | 'Configuración';
 const available = (page: Page) => ['Inicio', 'Proyectos', 'Configuración'].includes(page);
-type Popup = 'Registrar proyecto' | 'Notificaciones' | Project | Operation;
+type Popup = 'Registrar proyecto' | 'Notificaciones' | Operation |
+  { action: 'Editar proyecto' | '¿Quitar proyecto?' | 'Exclusiones'; project: Project };
+type Reading = 'Detectando…' | 'Detección cancelada.' | 'Exclusiones actualizadas. Vuelve a detectar para ver los resultados.' |
+  'No se pudo detectar el proyecto. Revisa la ruta, los permisos y las exclusiones.' | Detection;
 
 function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
   const t = useContext(Labels);
@@ -69,7 +73,8 @@ function Modal({ title, close, children }: { title: string; close: () => void; c
   </div>;
 }
 
-function Register({ projects, save, close, busy }: {
+function Register({ projects, current, save, close, busy }: {
+  current?: Project;
   projects: Project[]; save: (name: string, path: string) => void; close: () => void; busy: boolean;
 }) {
   const t = useContext(Labels);
@@ -78,7 +83,7 @@ function Register({ projects, save, close, busy }: {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
     const name = String(data.get('name')).trim();
-    const path = String(data.get('path')).trim();
+    const path = String(data.get('path'));
     const windows = /^[a-z]:[\\/]/i.test(path);
     if (!name) return setError('Escribe un nombre para el proyecto.');
     if (!(windows || /^\/(?![\\/])/.test(path)) || /(?:^|[\\/])\.{1,2}(?:[\\/]|$)/.test(path)
@@ -86,14 +91,14 @@ function Register({ projects, save, close, busy }: {
       return setError('Usa una ruta local absoluta, sin segmentos «.» ni «..».');
     }
     const key = (value: string) => (windows ? value.toLowerCase().replace(/\\/g, '/') : value).replace(/\/+$/, '');
-    if (projects.some(p => key(p.path) === key(path))) return setError('Esta ruta ya está registrada.');
+    if (projects.some(p => p.id !== current?.id && key(p.path) === key(path))) return setError('Esta ruta ya está registrada.');
     setError(null);
     save(name, path);
   }}>
-    <ProjectNotice />
+    <ProjectNotice inForm />
     <p>{t('No incluyas secretos en el nombre ni en la ruta.')}</p>
-    <label>{t('Nombre del proyecto')}<input data-first name="name" required maxLength={100} autoComplete="off" /></label>
-    <label>{t('Ruta local absoluta')}<input name="path" required autoComplete="off" spellCheck={false}
+    <label>{t('Nombre del proyecto')}<input data-first name="name" defaultValue={current?.name} required maxLength={100} autoComplete="off" /></label>
+    <label>{t('Ruta local absoluta')}<input name="path" defaultValue={current?.path} required autoComplete="off" spellCheck={false}
       placeholder={`/Users/ana/proyecto ${t('o')} C:\\Proyectos\\app`} /></label>
     <label className="flex items-start gap-2 font-normal">
       <input type="checkbox" required />{t('Tengo autorización para trabajar con este proyecto local.')}
@@ -101,14 +106,18 @@ function Register({ projects, save, close, busy }: {
     {error && <p className="error" role="alert">{t(error)}</p>}
     <div className="actions">
       <button type="button" className="secondary" onClick={close}>{t('Cancelar')}</button>
-      <button className="primary" disabled={busy}>{t('Registrar proyecto')}</button>
+      <button className="primary" disabled={busy}>{t(current ? 'Guardar cambios' : 'Registrar proyecto')}</button>
     </div>
   </form>;
 }
 
-function ProjectNotice() {
+function ProjectNotice({ inForm = false }: { inForm?: boolean }) {
   const t = useContext(Labels);
-  return <p>{t(desktop ? 'El nombre y la ruta se guardan en este equipo.' : 'Registro temporal. Al cerrar o recargar se pierde la lista.')} {t('No se comprueba la ruta ni se leen archivos.')}</p>;
+  return desktop ? <div className="notice">
+    <strong id={inForm ? undefined : 'read-notice'}>{t('Al seleccionar un proyecto, AegisLab leerá sus archivos locales automáticamente para detectar tecnologías.')}</strong>
+    <p>{t('Puedes configurar exclusiones antes de seleccionarlo. No se ejecuta código ni se realizan auditorías.')}</p>
+    <p>{t('El nombre y la ruta se guardan en este equipo.')}</p>
+  </div> : <p>{t('Registro temporal. Al cerrar o recargar se pierde la lista.')} {t('No se comprueba la ruta ni se leen archivos.')}</p>;
 }
 
 function ComponentState({ status, loading }: { status: AppStatus | null; loading: boolean }) {
@@ -183,6 +192,12 @@ export default function App() {
   const [page, setPage] = useState<Page>('Inicio');
   const [collapsed, setCollapsed] = useState(() => window.innerWidth < 900);
   const [projects, setProjects] = useState<Project[]>([]);
+  const [selected, setSelected] = useState<Project | null>(null);
+  const [exclusions, setExclusions] = useState<Record<number, string[]>>({});
+  const [reading, setReading] = useState<Reading>('Detectando…');
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState(false);
+  const running = !!selected && (reading === 'Detectando…' || cancelling);
   const [popup, setPopup] = useState<Popup | null>(null);
   const [messages, setMessages] = useState<Label[]>([]);
   const [toast, setToast] = useState(false);
@@ -286,16 +301,46 @@ export default function App() {
     setJson('');
     setPopup(null);
   }
-  async function updateProjects(project: Project | Omit<Project, 'id'>) {
+  async function detect(project: Project) {
+    if (!desktop || running) return;
+    setSelected(project);
+    setReading('Detectando…');
+    setCancelError(false);
+    navigate('Proyectos');
+    try {
+      setReading(await detectProject(project.id, exclusions[project.id] ?? []));
+    } catch (reason) {
+      setReading(reason === 'cancelled' ? 'Detección cancelada.'
+        : 'No se pudo detectar el proyecto. Revisa la ruta, los permisos y las exclusiones.');
+    }
+  }
+  async function stop() {
+    setCancelling(true);
+    setCancelError(false);
+    try { await cancelDetection(); }
+    catch { setCancelError(true); }
+    finally { setCancelling(false); }
+  }
+  async function updateProjects(details?: Omit<Project, 'id'>) {
     setSaving(true);
     setError(null);
     try {
-      if ('id' in project) {
-        setProjects(desktop ? await removeProject(project.id) : projects.filter(p => p.id !== project.id));
-        notify('Proyecto retirado del registro.');
-      } else {
-        setProjects(desktop ? await addProject(project.name, project.path)
-          : [{ ...project, id: (projects[0]?.id ?? 0) + 1 }, ...projects]);
+      if (popup && typeof popup === 'object') {
+        const { id } = popup.project;
+        if (details) {
+          setProjects(desktop ? await updateProject(id, details.name, details.path)
+            : projects.map(p => p.id === id ? { ...details, id } : p));
+          notify('Proyecto actualizado.');
+        } else {
+          setProjects(desktop ? await removeProject(id) : projects.filter(p => p.id !== id));
+          setExclusions({ ...exclusions, [id]: [] });
+          notify('Proyecto retirado del registro.');
+        }
+      } else if (details) {
+        setProjects(desktop ? await addProject(details.name, details.path)
+          : [{ ...details, id: (projects[0]?.id ?? 0) + 1 }, ...projects]);
+        setSelected(null);
+        setReading('Detectando…');
         navigate('Proyectos');
         notify(desktop ? 'Proyecto registrado.' : 'Proyecto registrado para esta sesión.');
       }
@@ -384,9 +429,36 @@ export default function App() {
           <div className="content">
             <Recovery storage={storage} language={language} />
             {error && !popup && <div className="panel error p-4" role="alert">{t(error)}</div>}
-            {page === 'Inicio' ? <Dashboard open={open} navigate={navigate} projects={projects} busy={saving}>
+            {running && page !== 'Proyectos' && <button className="secondary justify-self-start" onClick={() => navigate('Proyectos')}>
+              <Radar />{t(cancelling ? 'Cancelando…' : 'Detectando…')} {t('Ver proyecto')}
+            </button>}
+            {page === 'Inicio' ? <Dashboard open={open} navigate={navigate} projects={projects} busy={saving || running}>
               <ComponentState status={status} loading={loading} />
-            </Dashboard> : page === 'Proyectos' ? <>
+            </Dashboard> : page === 'Proyectos' ? selected ? <>
+              <div className="flex flex-wrap gap-3 justify-between">
+                <button className="secondary" disabled={running} onClick={() => { setSelected(null); setReading('Detectando…'); navigate('Proyectos'); }}>
+                  <ArrowLeft />{t('Proyectos')}
+                </button>
+                <div className="actions flex-wrap">
+                  <button className="secondary" disabled={running || saving}
+                    onClick={e => open({ action: 'Exclusiones', project: selected }, e.currentTarget)}>
+                    <SlidersHorizontal />{t('Exclusiones')} ({exclusions[selected.id]?.length ?? 0})
+                  </button>
+                  {running ? <button className="secondary error" disabled={cancelling} onClick={() => void stop()}>
+                    <X />{t(cancelling ? 'Cancelando…' : 'Cancelar')}
+                  </button> : <button className="primary" disabled={saving} aria-describedby="read-again" onClick={() => void detect(selected)}>
+                    <RefreshCw />{t('Volver a detectar')}
+                  </button>}
+                </div>
+              </div>
+              <div className="project-name">
+                <h1>{selected.name}</h1><p className="font-mono">{selected.path}</p>
+                <small id="read-again">{t('La detección lee archivos locales. Vuelve a detectar si cambian los archivos.')}</small>
+              </div>
+              {running && cancelError && <p className="error" role="alert">{t('No se pudo cancelar. Inténtalo de nuevo.')}</p>}
+              <p className="notice" role="status">{t(cancelling ? 'Cancelando…' : typeof reading === 'string' ? reading : 'Detección finalizada.')}</p>
+              {typeof reading === 'object' && <DetectionResults result={reading} language={language} />}
+            </> : <>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h1>{t('Proyectos')}</h1>
                 <button className="primary" disabled={saving} onClick={e => open('Registrar proyecto', e.currentTarget)}>
@@ -394,12 +466,18 @@ export default function App() {
                 </button>
               </div>
               <ProjectNotice />
-              {projects.length ? <ul className="panel">
+              {projects.length ? <ul className="panel project-list">
                 {projects.map(project => <li className="row" key={project.id}>
                   <span className="tile"><Folder /></span>
                   <div className="min-w-0 flex-1"><h3>{project.name}</h3><p className="font-mono">{project.path}</p></div>
+                  {desktop && <button className="secondary" disabled={saving} aria-describedby="read-notice"
+                    aria-label={`${t('Seleccionar')} ${project.name}`} onClick={() => void detect(project)}>{t('Seleccionar')}<ChevronRight /></button>}
+                  {desktop && <button className="secondary" disabled={saving} title={t('Exclusiones')} aria-label={`${t('Exclusiones')} ${project.name}`}
+                    onClick={e => open({ action: 'Exclusiones', project }, e.currentTarget)}><SlidersHorizontal />{t('Exclusiones')} ({exclusions[project.id]?.length ?? 0})</button>}
+                  <button className="icon" disabled={saving} title={t('Editar proyecto')} aria-label={`${t('Editar proyecto')} ${project.name}`}
+                    onClick={e => open({ action: 'Editar proyecto', project }, e.currentTarget)}><Pencil /></button>
                   <button className="icon error" disabled={saving} aria-label={`${t('Quitar')} ${project.name}`} title={t('Quitar del registro')}
-                    onClick={e => open(project, e.currentTarget)}><Trash2 /></button>
+                    onClick={e => open({ action: '¿Quitar proyecto?', project }, e.currentTarget)}><Trash2 /></button>
                 </li>)}
               </ul> : <div className="empty panel"><Folder /><h3>{t('No hay proyectos registrados')}</h3>
                 <p>{t('Registra un proyecto local para verlo aquí.')}</p></div>}
@@ -419,17 +497,38 @@ export default function App() {
       </div>
       <div role="status" className="toast">{toast && <><CircleCheck />{t(messages[0])}</>}</div>
     </div>
-    {popup && <Modal title={t(typeof popup === 'string' ? popup : '¿Quitar proyecto?')} close={close}>
+    {popup && <Modal title={t(typeof popup === 'string' ? popup : popup.action)} close={close}>
       {error && <p className="error mb-3" role="alert">{t(error)}</p>}
       {popup === 'Notificaciones' ? messages.length ?
         <ol>{messages.map((message, i) => <li className="row" key={i}><CircleCheck />{t(message)}</li>)}</ol>
         : <p>{t('No hay notificaciones en esta sesión.')}</p>
-        : popup === 'Registrar proyecto' ? <Register projects={projects} close={close} busy={saving}
-          save={(name, path) => void updateProjects({ name, path })} /> : typeof popup === 'object' ? <>
-          <p>{t('Se quitará del registro:')} <strong>{popup.name}</strong>. {t('No se eliminarán archivos.')}</p>
+        : popup === 'Registrar proyecto' || (typeof popup === 'object' && popup.action === 'Editar proyecto') ?
+          <Register projects={projects} close={close} busy={saving} current={typeof popup === 'object' ? popup.project : undefined}
+            save={(name, path) => void updateProjects({ name, path })} />
+        : typeof popup === 'object' ? popup.action === 'Exclusiones' ? <form className="grid gap-4" onSubmit={e => {
+          e.preventDefault();
+          const patterns = String(new FormData(e.currentTarget).get('patterns')).split('\n').filter(line => line.trim());
+          if (patterns.join('\n') !== (exclusions[popup.project.id] ?? []).join('\n')) {
+            setExclusions({ ...exclusions, [popup.project.id]: patterns });
+            if (selected) setReading('Exclusiones actualizadas. Vuelve a detectar para ver los resultados.');
+          }
+          close();
+        }}>
+          <strong>{popup.project.name}</strong>
+          <p id="patterns-note">{t('Un patrón de tipo .gitignore por línea. Solo para este proyecto durante esta sesión.')}</p>
+          <label>{t('Patrones de exclusión')}
+            <textarea data-first name="patterns" rows={6} autoComplete="off" spellCheck={false} aria-describedby="patterns-note"
+              placeholder={'build/\n*.log'} defaultValue={exclusions[popup.project.id]?.join('\n')} />
+          </label>
+          <div className="actions">
+            <button type="button" className="secondary" onClick={close}>{t('Cancelar')}</button>
+            <button className="primary">{t('Guardar cambios')}</button>
+          </div>
+        </form> : <>
+          <p>{t('Se quitará del registro:')} <strong>{popup.project.name}</strong>. {t('No se eliminarán archivos.')}</p>
           <div className="actions mt-5">
             <button className="secondary" data-first onClick={close}>{t('Cancelar')}</button>
-            <button className="primary danger" disabled={saving} onClick={() => void updateProjects(popup)}>{t('Quitar proyecto')}</button>
+            <button className="primary danger" disabled={saving} onClick={() => void updateProjects()}>{t('Quitar proyecto')}</button>
           </div>
         </> : <div className="grid gap-4">
           {popup === 'Exportar JSON' && <p>{t('Solo preferencias. No incluye proyectos, rutas ni secretos.')}</p>}

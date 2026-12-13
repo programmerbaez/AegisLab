@@ -187,7 +187,18 @@ impl Store {
         Ok(projects)
     }
     pub fn add_project(&self, name: String, path: String) -> Result<Vec<Project>, AppError> {
-        self.edit_projects(|conn| projects::add(conn, &name, &path))
+        self.edit_projects(|conn| projects::save(conn, None, &name, &path))
+    }
+    pub fn update_project(
+        &self,
+        id: i64,
+        name: String,
+        path: String,
+    ) -> Result<Vec<Project>, AppError> {
+        self.edit_projects(|conn| projects::save(conn, Some(id), &name, &path))
+    }
+    pub(crate) fn project_path(&self, id: i64) -> Result<String, AppError> {
+        projects::registered_path(&*self.connection()?, id)
     }
     pub fn remove_project(&self, id: i64) -> Result<Vec<Project>, AppError> {
         self.edit_projects(|conn| projects::remove(conn, id))

@@ -82,7 +82,7 @@ fn foreign_keys_and_cascade() {
     let db = database::initialize(Path::new(":memory:")).unwrap();
     let insert = "INSERT INTO audits(project_id,status) VALUES(1,'test')";
     assert!(db.execute(insert, []).is_err());
-    projects::add(&db, "Alpha", PROJECT).unwrap();
+    projects::save(&db, None, "Alpha", PROJECT).unwrap();
     db.execute(insert, []).unwrap();
     projects::remove(&db, 1).unwrap();
     assert!(!db

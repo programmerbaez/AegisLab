@@ -1,7 +1,7 @@
 # AegisLab
 **Security & Reliability Testing Suite** · Andrés Báez · 0.1.0
 
-Base de escritorio para auditorías locales autorizadas. Fase 02: interfaz y registro de proyectos por sesión. Todavía no incluye motores de auditoría.
+Base de escritorio para auditorías locales autorizadas. Fase 04: detector universal de proyectos locales, interfaz React y núcleo Rust con persistencia SQLite. Todavía no incluye motores de auditoría.
 
 ## Desarrollo en macOS Monterey (Intel)
 Instala previamente Rust/Cargo, Node.js compatible (se propone Node 22), npm y las herramientas de desarrollo Xcode compatibles con Monterey. No se modifican configuraciones globales automáticamente.
@@ -24,11 +24,11 @@ En Windows con Rust MSVC, Node.js, herramientas C++ y WebView2: `powershell -Fil
 ## Qué contiene
 - Cargo Workspace con núcleo independiente y adaptador Tauri.
 - React, TypeScript, Vite y Tailwind; interfaz inicial en español.
-- IPC de estado y preferencias; SQLite integrado con migración inicial.
+- IPC de estado, preferencias, registro, detección y mantenimiento; SQLite integrado con migraciones.
 - Apariencia sistema/claro/oscuro y errores visibles.
 - Iconos, licencia Apache-2.0 propuesta, documentación y scripts.
 
 ## Estado de validación
-No se han ejecutado Rust, Tauri ni pruebas de interfaz nativa: el entorno de generación Linux carece de Rust y acceso a npm. Las versiones directas están fijadas como candidatas, pero el grafo transitivo y los requisitos de SDK requieren validación. No se incluyen lockfiles ficticios ni binarios. No es una versión lista para distribución.
+Verificado en macOS Monterey 12.7.6 Intel: compilación Rust/Tauri, pruebas de núcleo y escritorio, y ejecuciones nativas de la interfaz. Pendientes Windows, Apple Silicon y Safari 15 original. No se incluyen binarios ni instaladores. No es una versión lista para distribución.
 
-Consulta `docs/PROJECT_STATUS.md` y `docs/BUILD.md` antes de iniciar la fase 02.
+Consulta `docs/PROJECT_STATUS.md` y `docs/BUILD.md` antes de continuar.

@@ -68,7 +68,7 @@ function Fields({ section, prefs, storage, busy, change, wizard }: Options & { s
       </>;
     case 'Límites de recursos':
       return <>
-        <p>{t('Solo se guardan estos valores. No se ejecutan tareas ni se aplican límites.')}</p>
+        <p>{t('Estos valores se guardan, pero aún no se aplican.')}</p>
         <form id="limits" className="flex flex-wrap items-end gap-4" key={`${prefs.cpuPercent}-${prefs.memoryMb}`}
           onSubmit={event => {
             event.preventDefault();
@@ -120,8 +120,9 @@ export function Setup(options: Options & { error: Label | null }) {
             <p>{t('Tu espacio local para la seguridad y fiabilidad del software.')} {t('Funciona sin conexión. No necesitas cuentas ni claves.')}</p>
             <h2>{t('Idioma')}</h2><Language {...options} />
           </> : step === 'Términos de uso y privacidad' ? <>
-            <p>{t('Usa AegisLab solo con proyectos locales para los que tengas autorización. Registrar un proyecto no da acceso a sus archivos.')}</p>
-            <p>{t('Las preferencias, los nombres y las rutas de proyectos se guardan en este equipo. No se envía telemetría.')}</p>
+            <p>{t('Usa AegisLab solo con proyectos locales para los que tengas autorización.')}</p>
+            <p>{t('Al seleccionar un proyecto, AegisLab leerá sus archivos locales automáticamente para detectar tecnologías.')}</p>
+            <p>{t('Las preferencias, los nombres, las rutas y la caché de detección se guardan en este equipo. No se envía telemetría.')}</p>
             <label className="flex gap-2 items-start">
               <input type="checkbox" checked={accepted} required onChange={e => setAccepted(e.target.checked)} />
               {t('Acepto los términos de uso y la política de privacidad.')}

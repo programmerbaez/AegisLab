@@ -2,7 +2,7 @@
 01. Arquitectura (compilación local verificada en Monterey Intel)
 02. Interfaz profesional (implementada)
 03. Persistencia avanzada y asistente (implementados; [esquema y recuperación](DATABASE.md))
-04. Detector universal
+04. Detector universal (implementado)
 05. Orquestador
 06. Sandbox y alcance
 07. SAST
