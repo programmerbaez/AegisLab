@@ -1,4 +1,4 @@
-use crate::AppError;
+use crate::{detection::Scope, AppError};
 use rusqlite::Connection;
 use serde::Serialize;
 use std::path::Path;
@@ -11,40 +11,14 @@ pub struct Project {
 }
 
 fn path_key(path: &str) -> Result<String, AppError> {
-    if !Path::new(path).is_absolute()
-        || path.chars().any(char::is_control)
-        || path.len() > 32768
-        || path.split(['/', '\\']).any(|s| matches!(s, "." | ".."))
-    {
-        return Err(AppError::Path);
-    }
+    let path = Scope::normalized(Path::new(path)).ok_or(AppError::Path)?;
     #[cfg(windows)]
     {
-        use std::path::{Component, Prefix};
-        if !matches!(Path::new(path).components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)))
-            || path[2..].contains(['<', '>', ':', '"', '|', '?', '*'])
-            || path.split(['/', '\\']).any(|s| s.ends_with([' ', '.']))
-        {
-            return Err(AppError::Path);
-        }
-        Ok(path
-            .replace('\\', "/")
-            .split('/')
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join("/")
-            .to_lowercase())
+        Ok(path.replace('\\', "/").to_lowercase())
     }
     #[cfg(not(windows))]
     {
-        if path.starts_with("//") || path.starts_with("/\\") {
-            return Err(AppError::Path);
-        }
-        Ok(Path::new(path)
-            .components()
-            .collect::<std::path::PathBuf>()
-            .to_string_lossy()
-            .into_owned())
+        Ok(path)
     }
 }
 

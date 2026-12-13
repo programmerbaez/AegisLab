@@ -114,6 +114,70 @@ fn stale_empty_or_unapproved_plans_cannot_run() {
 
 struct Probe(&'static str);
 
+#[test]
+fn stop_revokes_pending_reads_plans_and_queue_across_restart() {
+    run(async {
+        let (_tmp, store, project) = fixture();
+        let worker = Arc::new(Orchestrator::new(store.clone(), |_| {}).unwrap());
+        let manual = worker.begin_detection().unwrap();
+        assert!(worker.begin_detection().is_err());
+        let plan = || worker.plan(project, Profile::Quick, vec![], vec![]);
+        let queued = worker.approve(&plan().unwrap().id).unwrap();
+        let pending = plan().unwrap();
+        worker.stop_all().unwrap();
+        assert!(worker.stopped() && plan().is_err() && worker.begin_detection().is_err());
+        worker.resume().unwrap();
+        assert!(worker.approve(&pending.id).is_err());
+        assert!(manual.run(&mut Detector::default(), project, &[]).is_err());
+        wait(&store, &queued, State::Cancelled).await;
+        worker.stop_all().unwrap();
+        drop(worker);
+        let reopened = Arc::new(Orchestrator::new(store.clone(), |_| {}).unwrap());
+        assert!(reopened.stopped());
+        reopened.resume().unwrap();
+        reopened
+            .begin_detection()
+            .unwrap()
+            .run(&mut Detector::default(), project, &[])
+            .unwrap();
+        assert_eq!(store.list_audits().unwrap().len(), 1);
+    });
+}
+
+#[test]
+fn marker_error_keeps_gate_closed() {
+    let (_tmp, store, _) = fixture();
+    fs::create_dir(store.stop_marker()).unwrap();
+    let worker = Orchestrator::new(store, |_| {}).unwrap();
+    assert!(worker.resume().is_err());
+    assert!(worker.stopped());
+}
+
+#[test]
+fn replaced_root_and_unrecognized_arguments_are_denied() {
+    run(async {
+        let (tmp, store, project) = fixture();
+        let worker = Arc::new(Orchestrator::new(store.clone(), |_| {}).unwrap());
+        for (profile, engines) in [
+            (Profile::Custom, vec!["unknown".into()]),
+            (Profile::Quick, vec!["inventory".into()]),
+            (
+                Profile::Custom,
+                vec!["inventory".into(), "inventory".into()],
+            ),
+        ] {
+            assert!(worker.plan(project, profile, vec![], engines).is_err());
+        }
+        let plan = worker
+            .plan(project, Profile::Quick, vec![], vec![])
+            .unwrap();
+        fs::rename(&plan.path, tmp.path().join("original")).unwrap();
+        fs::create_dir(&plan.path).unwrap();
+        assert!(worker.approve(&plan.id).is_err());
+        assert!(store.list_audits().unwrap().is_empty());
+    });
+}
+
 impl Scanner for Probe {
     fn descriptor(&self) -> Engine {
         let mut e = Inventory.descriptor();

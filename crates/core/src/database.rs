@@ -157,6 +157,12 @@ pub struct Store {
 }
 
 impl Store {
+    pub(crate) fn stop_marker(&self) -> PathBuf {
+        let mut path = self.path.as_os_str().to_owned();
+        path.push(".stopped");
+        path.into()
+    }
+
     pub fn open(path: &Path) -> Result<Self, AppError> {
         let (conn, recovery) = match initialize(path) {
             Ok(conn) => (conn, None),

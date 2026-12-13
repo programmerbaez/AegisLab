@@ -47,6 +47,9 @@ export const updateProject = (id: number, name: string, path: string) =>
 export const detectProject = (id: number, exclusions: string[]) =>
   invoke<Detection>('detect_project', { id, exclusions });
 export const cancelDetection = () => invoke<void>('cancel_detection');
+export const securityStopped = () => invoke<boolean>('security_stopped');
+export const stopAll = () => invoke<void>('stop_all');
+export const resumeOperations = () => invoke<void>('resume_operations');
 export type Profile = 'quick' | 'full' | 'deep' | 'performance' | 'custom';
 interface Engine {
   id: string; version: string; technologies: string[]; capabilities: string[]; requirements: string[];

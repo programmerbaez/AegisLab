@@ -1,10 +1,10 @@
 //! Planes aprobados y motores locales. No depende de Tauri.
 mod scheduler;
-pub use scheduler::Orchestrator;
+pub use scheduler::{ManualRead, Orchestrator};
 #[cfg(test)]
 mod tests;
 
-use crate::{Detector, Store};
+use crate::{detection::Scope, Detector, Store};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -102,6 +102,7 @@ pub struct Event {
 
 pub struct Context<'a> {
     pub plan: &'a Plan,
+    scope: &'a Scope,
     cancel: &'a AtomicBool,
     progress: &'a AtomicU8,
 }
@@ -149,12 +150,9 @@ impl Scanner for Inventory {
 
     fn run(&self, ctx: Context<'_>) -> Result<Report, &'static str> {
         let detection = Detector::default()
-            .detect_with_progress(
-                ctx.plan.path.clone(),
-                &ctx.plan.exclusions,
-                ctx.cancel,
-                || ctx.progress(50),
-            )
+            .detect_with_progress(ctx.scope, &ctx.plan.exclusions, ctx.cancel, || {
+                ctx.progress(50)
+            })
             .map_err(|_| "inventory")?;
         let metrics = detection.inventory_metrics();
         Ok(Report {

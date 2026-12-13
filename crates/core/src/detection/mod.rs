@@ -1,12 +1,13 @@
 mod rules;
 mod walk;
+pub(crate) use walk::Scope;
 
 use crate::Store;
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     path::Path,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::AtomicBool,
 };
 
 #[derive(Serialize, Debug)]
@@ -44,12 +45,12 @@ pub struct Detection {
 // Una sola raíz por sesión de lectura. Nunca se conserva el contenido original.
 #[derive(Default)]
 pub struct Detector {
-    root: String,
+    root: Option<(u64, u64)>,
     files: HashMap<String, walk::Cached>,
 }
 
 impl Detector {
-    pub fn detect(
+    pub(crate) fn detect(
         &mut self,
         store: &Store,
         id: i64,
@@ -57,12 +58,13 @@ impl Detector {
         cancel: &AtomicBool,
     ) -> Result<Detection, String> {
         let root = store.project_path(id).map_err(|e| e.to_string())?;
-        self.detect_with_progress(root, exclusions, cancel, || {})
+        let scope = Scope::open(Path::new(&root))?;
+        self.detect_with_progress(&scope, exclusions, cancel, || {})
     }
 
     pub(crate) fn detect_with_progress(
         &mut self,
-        root: String,
+        root: &Scope,
         exclusions: &[String],
         cancel: &AtomicBool,
         scanned: impl FnOnce(),
@@ -75,15 +77,15 @@ impl Detector {
             return Err("Exclusiones no válidas".into());
         }
         let empty = HashMap::new();
-        let previous = if self.root == root {
+        let previous = if self.root == Some(root.identity()) {
             &self.files
         } else {
             &empty
         };
-        let scan = walk::scan(Path::new(&root), exclusions, cancel, previous)?;
+        let scan = walk::scan(root, exclusions, cancel, previous)?;
         scanned();
         let result = summarize(&scan, cancel)?;
-        self.root = root;
+        self.root = Some(root.identity());
         self.files = scan.files;
         Ok(result)
     }
@@ -119,9 +121,7 @@ fn summarize(scan: &walk::Scan, cancel: &AtomicBool) -> Result<Detection, String
     let mut paths: Vec<_> = scan.files.iter().collect();
     paths.sort_unstable_by_key(|(path, _)| *path);
     for (path, file) in paths {
-        if cancel.load(Ordering::Relaxed) {
-            return Err("cancelled".into());
-        }
+        crate::budget::checkpoint(cancel)?;
         result.total_bytes = result.total_bytes.saturating_add(file.size);
         let f = &file.facts;
         result.limited |= f.limited;
@@ -213,16 +213,14 @@ fn summarize(scan: &walk::Scan, cancel: &AtomicBool) -> Result<Detection, String
         result.services.pop_last();
         result.limited = true;
     }
-    if cancel.load(Ordering::Relaxed) {
-        return Err("cancelled".into());
-    }
+    crate::budget::checkpoint(cancel)?;
     Ok(result)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
+    use std::{fs, sync::atomic::Ordering};
 
     #[test]
     fn local_ecosystems_report_manifest_evidence_without_running_scripts() {

@@ -54,8 +54,8 @@ function PlanDetails({ plan, preview = false }: { plan: Plan; preview?: boolean 
   </>;
 }
 
-export function NewAudit({ projects, exclusions, navigate, busy, edit }: {
-  projects: Project[]; exclusions: Record<number, string[]>; busy: boolean;
+export function NewAudit({ projects, exclusions, navigate, busy, blocked, edit }: {
+  projects: Project[]; exclusions: Record<number, string[]>; busy: boolean; blocked: boolean;
   navigate: (page: 'Proyectos' | 'Auditorías activas') => void;
   edit: (project: Project, source: HTMLElement) => void;
 }) {
@@ -76,6 +76,7 @@ export function NewAudit({ projects, exclusions, navigate, busy, edit }: {
   const patterns = exclusions[projectId] ?? [];
   const eligible = plan?.engines.some(engine => engine.skip === null);
   async function prepare() {
+    if (blocked || pending) return;
     setPending(true);
     setConfirmed(false);
     setError(null);
@@ -85,7 +86,7 @@ export function NewAudit({ projects, exclusions, navigate, busy, edit }: {
     finally { setPending(false); }
   }
   async function approve() {
-    if (!plan || !eligible || !confirmed || pending) return;
+    if (blocked || !plan || !eligible || !confirmed || pending) return;
     setPending(true);
     try {
       await approveAudit(plan.id);
@@ -112,7 +113,7 @@ export function NewAudit({ projects, exclusions, navigate, busy, edit }: {
         {error && <p className="error" role="alert">{t(error)}</p>}
         <div className="actions flex-wrap">
           <button className="secondary" disabled={pending} onClick={() => { setPlan(null); setError(null); }}>{t('Atrás')}</button>
-          <button className="primary" disabled={pending || !eligible || !confirmed || !!error} onClick={() => void approve()}>
+          <button className="primary" disabled={blocked || pending || !eligible || !confirmed || !!error} onClick={() => void approve()}>
             {t(pending ? 'Aprobando…' : 'Aprobar e iniciar')}
           </button>
         </div>
@@ -138,7 +139,7 @@ export function NewAudit({ projects, exclusions, navigate, busy, edit }: {
         </label>}
         <p>{t('Revisa el plan antes de aprobarlo. Prepararlo no inicia la auditoría.')}</p>
         {error && <p className="error" role="alert">{t(error)}</p>}
-        <button className="primary justify-self-end" disabled={pending || (profile === 'custom' && !inventory)}
+        <button className="primary justify-self-end" disabled={blocked || pending || (profile === 'custom' && !inventory)}
           onClick={() => void prepare()}>{t(pending ? 'Preparando…' : 'Preparar plan')}</button>
       </section>}
     </>}

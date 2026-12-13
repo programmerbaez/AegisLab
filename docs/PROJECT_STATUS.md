@@ -1,4 +1,14 @@
-# Estado — Fase 05
+# Estado — Fase 06
+
+Inventario estático de lectura con alcance por descriptor, identidad revalidada al aprobar y ejecutar, control cooperativo de CPU, memoria y duración y parada global persistente. Copias internas privadas y acotadas en macOS. Políticas de destinos, redirecciones, proxies y supervisión de hijos sin transporte ni lanzador. No se autorizan pruebas dinámicas, ofensivas ni procesos externos. [Seguridad](SECURITY_MODEL.md) · [Amenazas](THREAT_MODEL.md).
+
+## Verificación de fase 06 · macOS Monterey Intel
+
+- `cargo test --workspace --locked`: 57 pruebas aprobadas en tres suites. Incluyen sustitución de raíz, copias y errores de alcance, argumentos, parada y reinicio, presupuesto, destinos, redirecciones y cierre de árboles con dobles.
+- `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked`, `cargo build --locked -p aegislab --features custom-protocol`, `npm run lint`, `npm run typecheck` y `npm run build` correctos. Aviso previo de Cargo sobre `workspace.package.authors`.
+- Sin verificación gráfica nativa de esta fase, Windows ni Apple Silicon. En Windows las copias de prueba se deniegan. Las cuotas nativas, el aislamiento de procesos y la terminación de hijos reales no están acreditados: la ejecución sigue bloqueada.
+
+## Histórico · Fase 05
 
 Orquestador Tokio con contrato `Scanner` en Rust, cola acotada a 32 trabajos activos, hasta dos ejecuciones simultáneas según recursos, eventos estructurados, progreso por etapas, cancelación cooperativa, plazos y resultados independientes por motor. Los planes y los trabajos tienen UUID distintos. Solo se encola tras aprobar un plan vigente, de un solo uso, revalidado por el núcleo.
 

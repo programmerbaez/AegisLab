@@ -1,7 +1,9 @@
 use super::*;
-use crate::AppError;
+use crate::{budget, security, AppError, Detection};
 use std::{
     collections::HashMap,
+    fs, io,
+    path::Path,
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -18,16 +20,48 @@ const STALE: &str = "Genera un nuevo plan";
 
 #[derive(Default)]
 struct Queue {
-    plans: HashMap<String, (Plan, Instant)>,
+    stopped: bool,
+    generation: u64,
+    plans: HashMap<String, (Plan, Instant, Arc<Scope>)>,
     active: HashMap<String, Arc<AtomicBool>>,
+}
+
+impl Queue {
+    fn generation(&self) -> Result<u64, String> {
+        if self.stopped {
+            return Err("Parada global activa".into());
+        }
+        Ok(self.generation)
+    }
 }
 
 pub struct Orchestrator {
     store: Arc<Store>,
     pub(super) engines: Vec<Arc<dyn Scanner>>,
     queue: Mutex<Queue>,
+    manual_cancel: AtomicBool,
     slots: Arc<Semaphore>,
     emit: Box<dyn Fn(Event) + Send + Sync>,
+}
+
+pub struct ManualRead {
+    owner: Arc<Orchestrator>,
+    _permit: OwnedSemaphorePermit,
+}
+
+impl ManualRead {
+    pub fn run(
+        self,
+        detector: &mut Detector,
+        id: i64,
+        exclusions: &[String],
+    ) -> Result<Detection, String> {
+        let cancel = &self.owner.manual_cancel;
+        budget::checkpoint(cancel)?;
+        let prefs = self.owner.store.load().map_err(|e| e.to_string())?;
+        let _budget = budget::start(prefs.cpu_percent, prefs.memory_mb, Duration::from_secs(120))?;
+        detector.detect(&self.owner.store, id, exclusions, cancel)
+    }
 }
 
 impl Orchestrator {
@@ -36,10 +70,15 @@ impl Orchestrator {
         emit: impl Fn(Event) + Send + Sync + 'static,
     ) -> Result<Self, AppError> {
         store.recover_audits()?;
+        let stopped = !matches!(fs::symlink_metadata(store.stop_marker()), Err(e) if e.kind()==io::ErrorKind::NotFound);
         Ok(Self {
             store,
             engines: vec![Arc::new(Inventory)],
-            queue: Mutex::default(),
+            queue: Mutex::new(Queue {
+                stopped,
+                ..Queue::default()
+            }),
+            manual_cancel: AtomicBool::new(false),
             slots: Arc::new(Semaphore::new(SLOTS as usize)),
             emit: Box::new(emit),
         })
@@ -52,6 +91,15 @@ impl Orchestrator {
         exclusions: Vec<String>,
         engines: Vec<String>,
     ) -> Result<Plan, String> {
+        let generation = self.queue.lock().map_err(|_| BUSY)?.generation()?;
+        if engines.len() > self.engines.len()
+            || (!engines.is_empty() && profile != Profile::Custom)
+            || engines.iter().enumerate().any(|(i, id)| {
+                engines[..i].contains(id) || !self.engines.iter().any(|e| e.descriptor().id == *id)
+            })
+        {
+            return Err("Selección de motores no válida".into());
+        }
         let mut filters = ignore::gitignore::GitignoreBuilder::new(".");
         if exclusions.len() > 64
             || exclusions.iter().any(|s| {
@@ -65,15 +113,19 @@ impl Orchestrator {
             return Err("Exclusiones no válidas".into());
         }
         let plan = self.prepare(project_id, profile, exclusions, &engines)?;
+        let scope = Arc::new(Scope::open(Path::new(&plan.path))?);
         let mut queue = self.queue.lock().map_err(|_| BUSY)?;
+        if queue.generation()? != generation {
+            return Err(STALE.into());
+        }
         queue
             .plans
-            .retain(|_, (_, time)| time.elapsed().as_secs() < 600);
+            .retain(|_, (_, time, _)| time.elapsed().as_secs() < 600);
         if queue.plans.len() >= 32 {
             let oldest = queue
                 .plans
                 .iter()
-                .min_by_key(|(_, (_, time))| *time)
+                .min_by_key(|(_, (_, time, _))| *time)
                 .unwrap()
                 .0
                 .clone();
@@ -81,7 +133,7 @@ impl Orchestrator {
         }
         queue
             .plans
-            .insert(plan.id.clone(), (plan.clone(), Instant::now()));
+            .insert(plan.id.clone(), (plan.clone(), Instant::now(), scope));
         Ok(plan)
     }
 
@@ -116,11 +168,14 @@ impl Orchestrator {
                 Some("profile")
             } else if e.risk != "readOnly" {
                 Some("risk")
-            } else if e.requirements.iter().any(|r| r != "local") {
+            } else if !security::static_allowed(&e.risk, &e.requirements) {
                 Some("requirements")
             } else if !e.technologies.iter().any(|t| t == "*") {
                 Some("technology")
-            } else if e.cpu_percent > prefs.cpu_percent || e.memory_mb > prefs.memory_mb {
+            } else if !(1..=prefs.cpu_percent).contains(&e.cpu_percent)
+                || !(1..=prefs.memory_mb).contains(&e.memory_mb)
+                || !(1..=120_000).contains(&e.timeout_ms)
+            {
                 Some("resources")
             } else {
                 concurrency = concurrency
@@ -145,10 +200,12 @@ impl Orchestrator {
 
     pub fn approve(self: &Arc<Self>, plan_id: &str) -> Result<String, String> {
         let mut q = self.queue.lock().map_err(|_| BUSY)?;
+        let generation = q.generation()?;
         if q.active.len() >= 32 {
             return Err(BUSY.into());
         }
-        let (plan, created) = q.plans.remove(plan_id).ok_or(STALE)?;
+        let (plan, created, scope) = q.plans.remove(plan_id).ok_or(STALE)?;
+        drop(q);
         let eligible: Vec<_> = plan
             .engines
             .iter()
@@ -165,7 +222,14 @@ impl Orchestrator {
             &eligible,
         )?;
         current.id.clone_from(&plan.id);
-        if current != plan {
+        if current != plan || !scope.same_root(&Scope::open(Path::new(&plan.path))?) {
+            return Err(STALE.into());
+        }
+        let mut q = self.queue.lock().map_err(|_| BUSY)?;
+        if q.generation()? != generation
+            || q.active.len() >= 32
+            || created.elapsed().as_secs() >= 600
+        {
             return Err(STALE.into());
         }
         let id = Uuid::new_v4().to_string();
@@ -186,7 +250,7 @@ impl Orchestrator {
         let this = self.clone();
         runtime.spawn(async move {
             let mut job = job;
-            if this.execute(&mut job, cancel).await.is_err() {
+            if this.execute(&mut job, cancel, scope).await.is_err() {
                 job.state = State::Interrupted;
                 let _ = this.store.save_audit(&job);
                 this.event(&job, None);
@@ -208,11 +272,63 @@ impl Orchestrator {
     }
 
     pub fn cancel_all(&self) {
-        if let Ok(q) = self.queue.lock() {
-            for flag in q.active.values() {
-                flag.store(true, Ordering::Relaxed);
+        let mut q = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+        self.halt(&mut q);
+    }
+
+    fn halt(&self, q: &mut Queue) {
+        q.stopped = true;
+        q.generation = q.generation.wrapping_add(1);
+        q.plans.clear();
+        self.cancel_detection();
+        for flag in q.active.values() {
+            flag.store(true, Ordering::Relaxed);
+        }
+    }
+
+    pub fn stopped(&self) -> bool {
+        self.queue.lock().map_or(true, |q| q.stopped)
+    }
+
+    pub fn stop_all(&self) -> Result<(), String> {
+        let mut q = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+        self.halt(&mut q);
+        match fs::File::create_new(self.store.stop_marker()) {
+            Ok(_) => Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+            Err(_) => Err("Parada activa, pero no se pudo guardar para el reinicio".into()),
+        }
+    }
+
+    pub fn resume(&self) -> Result<(), String> {
+        let mut q = self.queue.lock().map_err(|_| BUSY)?;
+        if let Err(e) = fs::remove_file(self.store.stop_marker()) {
+            if e.kind() != io::ErrorKind::NotFound {
+                return Err("No se pudo desactivar la parada".into());
             }
         }
+        q.stopped = false;
+        Ok(())
+    }
+
+    pub fn cancel_detection(&self) {
+        self.manual_cancel.store(true, Ordering::Relaxed);
+    }
+
+    pub fn begin_detection(self: &Arc<Self>) -> Result<ManualRead, String> {
+        let q = self.queue.lock().map_err(|_| BUSY)?;
+        q.generation()?;
+        // El lector manual ocupa ambas plazas y no puede rearmar otra lectura.
+        let permit = self
+            .slots
+            .clone()
+            .try_acquire_many_owned(SLOTS)
+            .map_err(|_| BUSY)?;
+        self.manual_cancel.store(false, Ordering::Relaxed);
+        Ok(ManualRead {
+            owner: self.clone(),
+            _permit: permit,
+        })
     }
 
     fn event(&self, job: &Job, engine: Option<&str>) {
@@ -247,7 +363,12 @@ impl Orchestrator {
         Ok(None)
     }
 
-    async fn execute(&self, job: &mut Job, cancel: Arc<AtomicBool>) -> Result<(), AppError> {
+    async fn execute(
+        &self,
+        job: &mut Job,
+        cancel: Arc<AtomicBool>,
+        scope: Arc<Scope>,
+    ) -> Result<(), AppError> {
         let Some(first) = self.acquire(job.plan.concurrency, &cancel).await? else {
             job.state = State::Cancelled;
             return self.save(job, None);
@@ -278,17 +399,34 @@ impl Orchestrator {
                 };
                 let scanner = scanner.clone();
                 let plan = job.plan.clone();
+                let prefs = self.store.load()?;
                 let stop = Arc::new(AtomicBool::new(false));
                 let progress = Arc::new(AtomicU8::new(0));
                 let began = Instant::now();
                 let limit = Duration::from_millis(desc.timeout_ms);
                 let mut task = {
+                    let scope = scope.clone();
                     let (stop, progress) = (stop.clone(), progress.clone());
                     tokio::task::spawn_blocking(move || {
                         // Un motor tardío no libera su plaza hasta salir realmente.
                         let _permit = permit;
+                        if u32::from(desc.cpu_percent) * plan.concurrency
+                            > u32::from(prefs.cpu_percent)
+                            || desc.memory_mb * plan.concurrency > prefs.memory_mb
+                        {
+                            return Err("resources");
+                        }
+                        let _budget = budget::start(desc.cpu_percent, prefs.memory_mb, limit)
+                            .map_err(|_| "resources")?;
+                        if stop.load(Ordering::Relaxed) {
+                            return Err("cancelled");
+                        }
+                        if !scope.same_root(&Scope::open(scope.path()).map_err(|_| "scope")?) {
+                            return Err("scope");
+                        }
                         scanner.run(Context {
                             plan: &plan,
+                            scope: &scope,
                             cancel: &stop,
                             progress: &progress,
                         })

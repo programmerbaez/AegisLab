@@ -1,4 +1,4 @@
-# Contrato de motores · Fase 05
+# Contrato de motores · Fase 06
 
 El código fuente del contrato es `crates/core/src/audit/mod.rs`. El núcleo no depende de Tauri. Los motores son implementaciones Rust de `Scanner: Send + Sync`, registradas explícitamente en `Orchestrator::new`. No hay descubrimiento de ejecutables, carga de extensiones del proyecto ni comandos arbitrarios. `Inventory` es el único motor distribuido: reutiliza el detector de fase 04, no realiza pruebas de seguridad. `Probe` se compila exclusivamente con `cfg(test)`.
 
@@ -14,7 +14,7 @@ El código fuente del contrato es `crates/core/src/audit/mod.rs`. El núcleo no 
 | `performance` | Solo `performance` |
 | `custom` | Identificadores seleccionados en el catálogo |
 
-La fase 05 solo admite `readOnly`, requisitos locales (`local`) y compatibilidad universal (`*`). No se presupone una tecnología sin evidencia ni se inspecciona el directorio antes de aprobar. Un motor queda fuera por `profile`, `risk`, `requirements`, `technology` o `resources`. Hoy rápida, completa y profunda incluyen el mismo inventario; rendimiento no tiene motor. Nunca se sustituye por una simulación.
+Solo se admite `readOnly`, exactamente `["local"]` y compatibilidad universal (`*`). Al preparar se abre la raíz registrada para fijar su identidad; no se enumeran archivos antes de aprobar. Un motor queda fuera por `profile`, `risk`, `requirements`, `technology` o `resources`. Hoy rápida, completa y profunda incluyen el mismo inventario; rendimiento no tiene motor. Nunca se sustituye por una simulación.
 
 ## Plan y autorización
 
@@ -24,7 +24,7 @@ La fase 05 solo admite `readOnly`, requisitos locales (`local`) y compatibilidad
 
 ## Ejecución cooperativa
 
-`run(&self, context: Context<'_>) -> Result<Report, &'static str>` se ejecuta con `spawn_blocking`. Usar exclusivamente el alcance de `context.plan` y lectores seguros. No escribir en proyectos, acceder a red, iniciar procesos ni interpretar instrucciones de archivos. El contrato no es un sandbox. No incorporar motores dinámicos antes de verificar aislamiento y alcance.
+`run(&self, context: Context<'_>) -> Result<Report, &'static str>` se ejecuta con `spawn_blocking`. Usar el descriptor de `context.scope`, nunca reabrir archivos a partir del texto de `context.plan.path`. No escribir en proyectos, acceder a red, iniciar procesos ni interpretar instrucciones de archivos. El contrato no es un sandbox. Aplican los [límites y la parada global](SECURITY_MODEL.md).
 
 - Consultar `context.cancelled()` antes del trabajo y entre unidades acotadas. `context.progress(0..=99)` comunica trabajo medido, nunca un avance simulado con el reloj. El inventario tiene dos etapas: recorrido y resumen. El orquestador calcula el porcentaje global sobre motores incluidos; 100 % es procesamiento terminado, no éxito.
 - `Report` devuelve `passed`, métricas numéricas por nombre y `partial`. El inventario devuelve `files`, `relevantFiles`, `bytes`, `languages`, `skipped`, `limited` y **cero** pruebas superadas. Las métricas no contienen contenido de archivos. No usar `passed` ni `elapsed_ms` como nombres de métricas adicionales.

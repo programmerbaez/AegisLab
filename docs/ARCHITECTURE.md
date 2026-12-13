@@ -3,6 +3,10 @@
 
 Flujo: React → invoke tipado → comandos Rust → Store → SQLite. El Store serializa acceso mediante Mutex; la configuración utiliza un único registro y migraciones transaccionales. La base se crea en el directorio de datos de la aplicación. El núcleo solo lee proyectos locales autorizados, sin red.
 
+## Seguridad · Fase 06
+
+`detection/walk/scope.rs` concentra la apertura por descriptor y las copias internas. El orquestador mantiene la capacidad de lectura fuera del JSON del plan. Comparte entre auditorías y detección manual una barrera de parada y un semáforo. `budget.rs` aplica controles cooperativos en los hilos de inventario. `security.rs` separa política de destinos y supervisión de procesos de cualquier transporte o lanzador; no existe backend de ejecución habilitado. `src/App.tsx` consulta y controla la parada por IPC. [Modelo de seguridad](SECURITY_MODEL.md).
+
 ## Orquestación · Fase 05
 
 `audit/mod.rs` define `Scanner` y el motor de inventario. `audit/scheduler.rs` prepara planes de un solo uso, limita la cola y el paralelismo con Tokio y aísla los errores por motor. `audit_store.rs` persiste estados y resultados por etapas en SQLite. El adaptador Tauri comparte el `Store` mediante `Arc`, emite eventos y expone planificación, aprobación, seguimiento y cancelación a `src/Audits.tsx`. [Contrato y límites](SCANNER_DEVELOPMENT.md).

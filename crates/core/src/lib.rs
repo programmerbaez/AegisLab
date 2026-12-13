@@ -1,8 +1,10 @@
 pub mod audit;
 mod audit_store;
+mod budget;
 mod database;
 mod detection;
 mod projects;
+pub mod security;
 mod settings;
 mod snapshots;
 #[cfg(test)]
@@ -27,6 +29,6 @@ pub fn status() -> AppStatus {
         platform: std::env::consts::OS,
         architecture: std::env::consts::ARCH,
         database_ready: true,
-        phase: 5,
+        phase: 6,
     }
 }

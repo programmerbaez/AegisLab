@@ -4,7 +4,7 @@
 03. Persistencia avanzada y asistente (implementados; [esquema y recuperación](DATABASE.md))
 04. Detector universal (implementado)
 05. Orquestador (implementado; [contrato de motores](SCANNER_DEVELOPMENT.md))
-06. Sandbox y alcance
+06. [Seguridad y alcance](SECURITY_MODEL.md) (barreras implementadas; ejecución dinámica bloqueada sin sandbox nativo verificado)
 07. SAST
 08. Secretos y configuración
 09. SCA

@@ -1,7 +1,7 @@
 # AegisLab
 **Security & Reliability Testing Suite** · Andrés Báez · 0.1.0
 
-Base de escritorio para auditorías locales autorizadas. Fase 05: [orquestador de auditorías](docs/SCANNER_DEVELOPMENT.md) con aprobación previa, inventario estático local y resultados en SQLite. No ejecuta pruebas de seguridad ni código del proyecto.
+Base de escritorio para auditorías locales autorizadas. Fase 06: [modelo de seguridad](docs/SECURITY_MODEL.md), alcance por directorio, aprobación previa, inventario estático y parada global. No ejecuta pruebas dinámicas ni código del proyecto.
 
 ## Desarrollo en macOS Monterey (Intel)
 Instala previamente Rust/Cargo, Node.js compatible (se propone Node 22), npm y las herramientas de desarrollo Xcode compatibles con Monterey. No se modifican configuraciones globales automáticamente.

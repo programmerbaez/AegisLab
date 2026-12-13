@@ -1,15 +1,15 @@
+mod scope;
 use super::rules::{classify, needs_content, Facts};
 use cap_fs_ext::{DirExt, FollowSymlinks, MetadataExt, OpenOptionsFollowExt, OsMetadataExt};
 use cap_std::{
-    ambient_authority,
     fs::{Dir, File, Metadata, OpenOptions},
     time::SystemTime,
 };
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
+pub(crate) use scope::Scope;
 use std::{
     collections::HashMap,
     io::{self, Read},
-    path::{Component, Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
 };
 
@@ -129,7 +129,6 @@ fn open_component(parent: &Dir, name: &str) -> Option<Dir> {
 
 fn child_dir(parent: &Dir, name: &str) -> Option<Dir> {
     let child = open_component(parent, name)?;
-    #[cfg(unix)]
     if MetadataExt::dev(&parent.dir_metadata().ok()?)
         != MetadataExt::dev(&child.dir_metadata().ok()?)
     {
@@ -142,49 +141,8 @@ fn check(cancel: &AtomicBool) -> Result<(), String> {
     if cancel.load(Ordering::Relaxed) {
         Err("cancelled".into())
     } else {
-        Ok(())
+        crate::budget::checkpoint(cancel)
     }
-}
-
-fn root_dir(path: &Path, cancel: &AtomicBool) -> Result<Dir, String> {
-    if !path.is_absolute() || path.parent().is_none() {
-        return Err(ROOT_ERROR.into());
-    }
-    // Only the volume anchor uses ambient authority. Resolve one name at a time.
-    let mut parts = path.components();
-    let mut anchor = PathBuf::new();
-    #[cfg(windows)]
-    match parts.next() {
-        Some(Component::Prefix(p))
-            if matches!(
-                p.kind(),
-                std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)
-            ) =>
-        {
-            anchor.push(p.as_os_str())
-        }
-        _ => return Err(ROOT_ERROR.into()),
-    }
-    match parts.next() {
-        Some(Component::RootDir) => anchor.push(std::path::MAIN_SEPARATOR_STR),
-        _ => return Err(ROOT_ERROR.into()),
-    }
-    let mut dir = Dir::open_ambient_dir(anchor, ambient_authority()).map_err(|_| ROOT_ERROR)?;
-    let mut parts = parts.peekable();
-    while let Some(part) = parts.next() {
-        check(cancel)?;
-        let Component::Normal(name) = part else {
-            return Err(ROOT_ERROR.into());
-        };
-        let name = name.to_str().ok_or(ROOT_ERROR)?;
-        dir = if parts.peek().is_none() {
-            child_dir(&dir, name)
-        } else {
-            open_component(&dir, name)
-        }
-        .ok_or(ROOT_ERROR)?;
-    }
-    Ok(dir)
 }
 
 fn regular(dir: &Dir, name: &str, m: &Metadata) -> Option<(File, Stamp)> {
@@ -205,6 +163,10 @@ fn regular(dir: &Dir, name: &str, m: &Metadata) -> Option<(File, Stamp)> {
     }
     let file = dir.open_with(name, &options).ok()?;
     let stamp = Stamp::from_file(&file)?;
+    #[cfg(windows)]
+    if stamp.device != MetadataExt::dev(&dir.dir_metadata().ok()?) {
+        return None;
+    }
     #[cfg(unix)]
     if stamp.device != MetadataExt::dev(m) || stamp.inode != MetadataExt::ino(m) {
         return None;
@@ -224,13 +186,12 @@ struct Walker<'a> {
 }
 
 pub(super) fn scan(
-    root: &Path,
+    root: &Scope,
     exclusions: &[String],
     cancel: &AtomicBool,
     previous: &HashMap<String, Cached>,
 ) -> Result<Scan, String> {
     check(cancel)?;
-    let dir = root_dir(root, cancel)?;
     let mut user = GitignoreBuilder::new(".");
     if exclusions.len() > 64 {
         return Err(FILTER_ERROR.into());
@@ -252,7 +213,7 @@ pub(super) fn scan(
         patterns: 0,
         result: Scan::default(),
     };
-    walker.visit(&dir, "", 0)?;
+    walker.visit(&root.dir, "", 0)?;
     check(cancel)?;
     Ok(walker.result)
 }
@@ -560,6 +521,16 @@ fn oid(value: &str) -> Option<String> {
 mod tests {
     use super::*;
     use std::fs;
+    use std::path::{Path, PathBuf};
+
+    fn scan(
+        root: &Path,
+        exclusions: &[String],
+        cancel: &AtomicBool,
+        previous: &HashMap<String, Cached>,
+    ) -> Result<Scan, String> {
+        super::scan(&Scope::open(root)?, exclusions, cancel, previous)
+    }
 
     fn fixture() -> (tempfile::TempDir, PathBuf) {
         let tmp = tempfile::tempdir().unwrap();
@@ -570,6 +541,62 @@ mod tests {
 
     fn run(root: &Path) -> Scan {
         scan(root, &[], &AtomicBool::new(false), &HashMap::new()).unwrap()
+    }
+
+    #[test]
+    fn scope_rejects_ambiguous_roots_and_copy_escapes() {
+        let (_tmp, root) = fixture();
+        let scope = Scope::open(&root).unwrap();
+        assert!(scope.same_root(&Scope::open(&root).unwrap()));
+        assert_eq!(scope.path(), root);
+        for suffix in ["/.", "/../project", "//project"] {
+            assert!(Scope::normalized(Path::new(&format!("{}{suffix}", root.display()))).is_none());
+        }
+        fs::create_dir(root.join("src")).unwrap();
+        fs::write(root.join("src/a"), "original").unwrap();
+        fs::write(root.join("large"), vec![0; MAX_FILE as usize + 1]).unwrap();
+        fs::hard_link(root.join("src/a"), root.join("linked")).unwrap();
+        for path in [
+            "",
+            ".",
+            "src/./a",
+            "src//a",
+            "src/../src/a",
+            "../project/src/a",
+            "linked",
+            "src",
+        ] {
+            assert!(scope.test_copy(Path::new(path)).is_err());
+        }
+        assert!(scope.test_copy(&root.join("src/a")).is_err());
+        fs::remove_file(root.join("linked")).unwrap();
+        assert!(scope.test_copy(Path::new("large")).is_err());
+        #[cfg(windows)]
+        assert!(scope.test_copy(Path::new("src/a")).is_err());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.join("src"), root.join("alias")).unwrap();
+            std::os::unix::fs::symlink(root.join("src/a"), root.join("file")).unwrap();
+            assert!(scope.test_copy(Path::new("alias/a")).is_err());
+            assert!(scope.test_copy(Path::new("file")).is_err());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scope_stays_on_original_directory_after_replacement() {
+        let (_tmp, root) = fixture();
+        fs::write(root.join("original.rs"), "original").unwrap();
+        let scope = Scope::open(&root).unwrap();
+        let moved = root.with_file_name("moved");
+        fs::rename(&root, &moved).unwrap();
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("other.rs"), "other").unwrap();
+        assert!(!scope.same_root(&Scope::open(&root).unwrap()));
+        assert!(scope.same_root(&Scope::open(&moved).unwrap()));
+        let found = super::scan(&scope, &[], &AtomicBool::new(false), &HashMap::new()).unwrap();
+        assert!(found.files.contains_key("original.rs"));
+        assert!(!found.files.contains_key("other.rs"));
     }
 
     #[test]
@@ -668,7 +695,7 @@ mod tests {
         fs::write(&outside, "{}").unwrap();
         fs::hard_link(outside, root.join("package.json")).unwrap();
         assert!(run(&root).files.is_empty());
-        assert!(root_dir(root.ancestors().last().unwrap(), &AtomicBool::new(false)).is_err());
+        assert!(Scope::open(root.ancestors().last().unwrap()).is_err());
     }
 
     #[cfg(unix)]
@@ -750,7 +777,7 @@ mod tests {
     fn entry_and_total_budgets_do_not_poison_cache() {
         let (_tmp, root) = fixture();
         fs::write(root.join("package.json"), "{}").unwrap();
-        let dir = root_dir(&root, &AtomicBool::new(false)).unwrap();
+        let dir = Scope::open(&root).unwrap().dir;
         let mut walker = Walker {
             cancel: &AtomicBool::new(false),
             previous: &HashMap::new(),

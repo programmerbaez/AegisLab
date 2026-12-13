@@ -5,11 +5,12 @@ import {
   ChevronRight, CircleCheck, CodeXml, Cpu, Database,
   FileText, Folder, FolderKanban, History, House, KeyRound, Laptop, LockKeyhole,
   Network, PanelLeft, Pencil, Plus, Puzzle, Radar, RefreshCw, ScanLine, Settings, SlidersHorizontal,
-  ShieldAlert, Shuffle, Trash2, X, type LucideIcon,
+  ShieldAlert, Shuffle, OctagonX, Trash2, X, type LucideIcon,
 } from 'lucide-react';
 import {
   addProject, backup, clearCache, defaults, exportPreferences, getPreferences, getProjects,
   getStatus, getStorage, importPreferences, removeProject, resetPreferences, setPreferences,
+  securityStopped, stopAll, resumeOperations,
   cancelDetection, detectProject, updateProject, type AppStatus, type Detection, type Preferences, type Project,
 } from './ipc';
 import { DetectionResults } from './DetectionResults';
@@ -35,7 +36,7 @@ const groups = [
 ] as const;
 type Page = typeof groups[number][1][number][0] | 'Configuración';
 const available = (page: Page) => ['Inicio', 'Proyectos', 'Nueva auditoría', 'Auditorías activas', 'Configuración'].includes(page);
-type Popup = 'Registrar proyecto' | 'Notificaciones' | Operation |
+type Popup = 'Registrar proyecto' | 'Notificaciones' | '¿Reactivar las operaciones?' | Operation |
   { action: 'Editar proyecto' | '¿Quitar proyecto?' | 'Exclusiones'; project: Project };
 type Reading = 'Detectando…' | 'Detección cancelada.' | 'Exclusiones actualizadas. Vuelve a detectar para ver los resultados.' |
   'No se pudo detectar el proyecto. Revisa la ruta, los permisos y las exclusiones.' | Detection;
@@ -199,6 +200,8 @@ export default function App() {
   const [reading, setReading] = useState<Reading>('Detectando…');
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState(false);
+  const [security, setSecurity] = useState<'ready' | 'stopping' | 'stopped' | 'unknown'>('unknown');
+  const blocked = desktop && security !== 'ready';
   const running = !!selected && (reading === 'Detectando…' || cancelling);
   const [popup, setPopup] = useState<Popup | null>(null);
   const [messages, setMessages] = useState<Label[]>([]);
@@ -223,8 +226,9 @@ export default function App() {
     setLoading(true);
     setError(null);
     const pathsRequest = getStorage();
-    Promise.all([getStatus(), getPreferences(), getProjects(), pathsRequest]).then(([info, preferences, list, paths]) => {
+    Promise.all([getStatus(), getPreferences(), getProjects(), pathsRequest, securityStopped()]).then(([info, preferences, list, paths, stopped]) => {
       if (cancelled) return;
+      setSecurity(stopped ? 'stopped' : 'ready');
       setStatus(info);
       setPrefs(preferences);
       setProjects(list);
@@ -304,7 +308,7 @@ export default function App() {
     setPopup(null);
   }
   async function detect(project: Project) {
-    if (!desktop || running) return;
+    if (!desktop || running || blocked) return;
     setSelected(project);
     setReading('Detectando…');
     setCancelError(false);
@@ -322,6 +326,23 @@ export default function App() {
     try { await cancelDetection(); }
     catch { setCancelError(true); }
     finally { setCancelling(false); }
+  }
+  async function halt() {
+    setSecurity('stopping');
+    try {
+      await stopAll();
+      setSecurity('stopped');
+    } catch { setSecurity('unknown'); }
+  }
+  async function resume() {
+    setSaving(true);
+    setError(null);
+    try {
+      await resumeOperations();
+      setSecurity('ready');
+      close();
+    } catch { setError('No se pudieron reactivar las operaciones.'); }
+    finally { setSaving(false); }
   }
   async function updateProjects(details?: Omit<Project, 'id'>) {
     setSaving(true);
@@ -422,11 +443,22 @@ export default function App() {
           <span className="crumb">{t(group?.[0] ?? 'Sistema')}<ChevronRight /></span>
           <strong>{t(page)}</strong>
           <span className="local"><Laptop />{t(desktop ? 'Entorno local' : 'Modo navegador')}</span>
+          {desktop && (security === 'stopped' ?
+            <button className="secondary" disabled={saving} onClick={e => open('¿Reactivar las operaciones?', e.currentTarget)}>
+              {t('Reactivar')}
+            </button> :
+            <button className="secondary error" disabled={security === 'stopping'} onClick={() => void halt()}>
+              <OctagonX />{t(security === 'stopping' ? 'Deteniendo…' : 'Detener todo')}
+            </button>)}
           <button className="icon" aria-label={themeLabel} title={themeLabel} disabled={loading || saving}
             onClick={() => void change({ ...prefs, theme: next[0] })}><ThemeIcon /></button>
           <button className="icon" disabled={saving} aria-label={t('Notificaciones')} title={t('Notificaciones')}
             onClick={e => open('Notificaciones', e.currentTarget)}><Bell /></button>
         </header>
+        {blocked && <div className="notice error text-center" role="alert">
+          {t(security === 'unknown' ? 'No se pudo confirmar la parada. Vuelve a pulsar «Detener todo».'
+            : security === 'stopping' ? 'Deteniendo…' : 'Detección y auditorías bloqueadas.')}
+        </div>}
         <main ref={main} tabIndex={-1} aria-label={t(page)}>
           <div className="content">
             <Recovery storage={storage} language={language} />
@@ -436,7 +468,7 @@ export default function App() {
             </button>}
             {page === 'Inicio' ? <Dashboard open={open} navigate={navigate} projects={projects} busy={saving || running}>
               <ComponentState status={status} loading={loading} />
-            </Dashboard> : page === 'Nueva auditoría' ? <NewAudit projects={projects} exclusions={exclusions}
+            </Dashboard> : page === 'Nueva auditoría' ? <NewAudit key={Number(blocked)} blocked={blocked} projects={projects} exclusions={exclusions}
               navigate={navigate} busy={running || saving}
               edit={(project, source) => open({ action: 'Exclusiones', project }, source)} />
             : page === 'Auditorías activas' ? <>
@@ -457,7 +489,7 @@ export default function App() {
                   </button>
                   {running ? <button className="secondary error" disabled={cancelling} onClick={() => void stop()}>
                     <X />{t(cancelling ? 'Cancelando…' : 'Cancelar')}
-                  </button> : <button className="primary" disabled={saving} aria-describedby="read-again" onClick={() => void detect(selected)}>
+                  </button> : <button className="primary" disabled={saving || blocked} aria-describedby="read-again" onClick={() => void detect(selected)}>
                     <RefreshCw />{t('Volver a detectar')}
                   </button>}
                 </div>
@@ -481,7 +513,7 @@ export default function App() {
                 {projects.map(project => <li className="row" key={project.id}>
                   <span className="tile"><Folder /></span>
                   <div className="min-w-0 flex-1"><h3>{project.name}</h3><p className="font-mono">{project.path}</p></div>
-                  {desktop && <button className="secondary" disabled={saving} aria-describedby="read-notice"
+                  {desktop && <button className="secondary" disabled={saving || blocked} aria-describedby="read-notice"
                     aria-label={`${t('Seleccionar')} ${project.name}`} onClick={() => void detect(project)}>{t('Seleccionar')}<ChevronRight /></button>}
                   {desktop && <button className="secondary" disabled={saving} title={t('Exclusiones')} aria-label={`${t('Exclusiones')} ${project.name}`}
                     onClick={e => open({ action: 'Exclusiones', project }, e.currentTarget)}><SlidersHorizontal />{t('Exclusiones')} ({exclusions[project.id]?.length ?? 0})</button>}
@@ -510,7 +542,13 @@ export default function App() {
     </div>
     {popup && <Modal title={t(typeof popup === 'string' ? popup : popup.action)} close={close}>
       {error && <p className="error mb-3" role="alert">{t(error)}</p>}
-      {popup === 'Notificaciones' ? messages.length ?
+      {popup === '¿Reactivar las operaciones?' ? <>
+        <p>{t('Se permitirán nuevas detecciones y auditorías. Los trabajos cancelados no se reiniciarán.')}</p>
+        <div className="actions mt-5">
+          <button className="secondary" data-first onClick={close}>{t('Cancelar')}</button>
+          <button className="primary" disabled={saving} onClick={() => void resume()}>{t('Reactivar')}</button>
+        </div>
+      </> : popup === 'Notificaciones' ? messages.length ?
         <ol>{messages.map((message, i) => <li className="row" key={i}><CircleCheck />{t(message)}</li>)}</ol>
         : <p>{t('No hay notificaciones en esta sesión.')}</p>
         : popup === 'Registrar proyecto' || (typeof popup === 'object' && popup.action === 'Editar proyecto') ?

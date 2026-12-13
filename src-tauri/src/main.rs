@@ -11,10 +11,7 @@ use serde::Serialize;
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc,
-    },
+    sync::Arc,
 };
 use tauri::{Emitter, Manager, State};
 use tracing_subscriber::{filter::Targets, prelude::*};
@@ -33,7 +30,6 @@ impl Audits {
 #[derive(Default)]
 struct Reader {
     detector: Arc<tauri::async_runtime::Mutex<Detector>>,
-    cancel: AtomicBool,
 }
 
 impl Reader {
@@ -196,19 +192,40 @@ async fn detect_project(
 ) -> Result<Detection, String> {
     let reader = app.state::<Reader>();
     let mut detector = reader.idle()?;
-    reader.cancel.store(false, Ordering::Relaxed);
+    let request = app.state::<Audits>().get()?.begin_detection()?;
     tauri::async_runtime::spawn_blocking(move || {
-        let reader = app.state::<Reader>();
-        let database = app.state::<Database>();
-        detector.detect(database.get()?, id, &exclusions, &reader.cancel)
+        let result = request.run(&mut detector, id, &exclusions);
+        tracing::info!(ok = result.is_ok(), "Detección local");
+        result
     })
     .await
     .map_err(|_| "No se pudo completar la detección")?
 }
 
 #[tauri::command]
-fn cancel_detection(reader: State<'_, Reader>) {
-    reader.cancel.store(true, Ordering::Relaxed);
+fn cancel_detection(audits: State<'_, Audits>) -> Result<(), String> {
+    audits.get()?.cancel_detection();
+    tracing::info!("Cancelación de detección solicitada");
+    Ok(())
+}
+
+#[tauri::command]
+fn security_stopped(audits: State<'_, Audits>) -> bool {
+    audits.get().map_or(true, |a| a.stopped())
+}
+
+#[tauri::command]
+fn stop_all(audits: State<'_, Audits>) -> Result<(), String> {
+    let result = audits.get()?.stop_all();
+    tracing::warn!(persisted = result.is_ok(), "Parada global activada");
+    result
+}
+
+#[tauri::command]
+fn resume_operations(audits: State<'_, Audits>) -> Result<(), String> {
+    let result = audits.get()?.resume();
+    tracing::info!(ok = result.is_ok(), "Solicitud de reactivación");
+    result
 }
 
 #[tauri::command]
@@ -219,17 +236,23 @@ async fn plan_audit(
     engines: Vec<String>,
     audits: State<'_, Audits>,
 ) -> Result<Plan, String> {
-    audits.get()?.plan(project_id, profile, exclusions, engines)
+    let result = audits.get()?.plan(project_id, profile, exclusions, engines);
+    tracing::info!(ok = result.is_ok(), "Plan local");
+    result
 }
 
 #[tauri::command]
 async fn approve_audit(plan_id: String, audits: State<'_, Audits>) -> Result<String, String> {
-    audits.get()?.approve(&plan_id)
+    let result = audits.get()?.approve(&plan_id);
+    tracing::info!(ok = result.is_ok(), "Aprobación de auditoría");
+    result
 }
 
 #[tauri::command]
 async fn cancel_audit(id: String, audits: State<'_, Audits>) -> Result<(), String> {
-    audits.get()?.cancel(&id)
+    let result = audits.get()?.cancel(&id);
+    tracing::info!(ok = result.is_ok(), "Solicitud de cancelación de auditoría");
+    result
 }
 
 #[tauri::command]
@@ -260,7 +283,6 @@ fn shutdown(app: &tauri::AppHandle) {
     if let Ok(audits) = app.state::<Audits>().get() {
         audits.cancel_all();
     }
-    app.state::<Reader>().cancel.store(true, Ordering::Relaxed);
     let db = app.state::<Database>();
     let locations = app.state::<Locations>();
     if let Ok(store) = db.get() {
@@ -331,6 +353,7 @@ fn main() {
             reset_preferences, export_preferences, import_preferences,
             get_projects, add_project, update_project, remove_project,
             detect_project, cancel_detection, backup, clear_cache,
+            security_stopped, stop_all, resume_operations,
             plan_audit, approve_audit, cancel_audit, list_audits
         ])
         .build(tauri::generate_context!());

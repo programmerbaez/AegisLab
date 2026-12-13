@@ -1,4 +1,6 @@
 # Compatibilidad
+Fase 06: sin dependencias nuevas. macOS utiliza `fstatfs` y Mach para localidad de volumen y memoria residente. Windows utiliza `GetDriveTypeW`, `GetFinalPathNameByHandleW` y `K32GetProcessMemoryInfo`; pendiente de validación nativa. No se habilitan copias de prueba en Windows sin DACL privada. En otros sistemas no se autoriza una raíz si no se puede verificar su localidad. Ninguna plataforma habilita procesos de prueba.
+
 Fase 05: `tokio` 1.54.2 (MIT, Rust 1.85+) proporciona el runtime compartido con Tauri, semáforos, temporizadores y trabajadores bloqueantes. `uuid` 1.18.1 (MIT o Apache-2.0, Rust 1.63+) genera identificadores v4 de planes y trabajos sin servicio externo. Ambos ya estaban en `Cargo.lock`, son multiplataforma y pasan a dependencias directas del núcleo. No hay plugins ni paquetes web nuevos.
 
 Fase 03: `rusqlite` 0.32.1 (MIT) usa SQLite integrado (dominio público) y su API `backup`; no requiere instalar SQLite. `tempfile` 3.17.1 (MIT o Apache-2.0, Rust 1.63+) permite nombres exclusivos y publicar copias en el mismo volumen, con soporte macOS y Windows. Tauri reutiliza `serde` y `serde_json` (MIT o Apache-2.0) ya presentes para contratos tipados y exportación. No se añadieron paquetes web ni plugins.
