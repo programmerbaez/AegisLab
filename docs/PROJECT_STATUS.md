@@ -1,4 +1,16 @@
-# Estado — Fase 21 · Autoauditoría previa a distribución (parcial)
+# Estado — Fase 22 · Empaquetado de candidata (parcial)
+
+## Fase 22 · Empaquetado de candidata (parcial)
+
+La versión permanece en `1.0.0-rc.1`, candidata no estable. En Monterey 12.7.6 Intel se generaron y verificaron `.app`, `.zip` y `.dmg` para x86_64, y se compiló el objetivo arm64 desde Intel para producir los mismos formatos. El empaquetado ARM cruzado es evidencia de compilación, no prueba de ejecución en Apple Silicon. Los artefactos locales están en `release/macos/{intel,arm64}/` con sumas verificadas en `release/checksums/`; no se incluyen en Git ni se publicaron. La app está sin firma; no hay notarización. `release/licenses/` contiene inventario de metadatos de licencias, no un análisis legal completo.
+
+`./build.sh [intel|arm64|all]` compila y empaqueta para macOS; `build-dmg.sh` crea un DMG desde una `.app` existente; `build-windows.sh` rechaza explícitamente el cruce Windows desde macOS; `build.ps1` describe la ruta nativa Windows NSIS/MSI/ZIP, no probada aquí. Se intentó `npm run tauri -- build --target x86_64-pc-windows-msvc --runner cargo-xwin --bundles nsis`; Tauri rechazó `nsis` como formato de bundle en este host antes de compilar, por lo que el cruce Windows no está verificado. El MSI requiere build Windows nativo.
+
+No se ejecutaron las aplicaciones ni se probaron primera ejecución, cierre/reapertura, persistencia, instalación, actualización o desinstalación. No hay prueba nativa en Apple Silicon ni Windows x64/ARM64; tampoco firma, notarización ni publicación. Mantener RC y no declarar distribución lista.
+
+**Verificación de Fase 22:** `./build.sh intel` y `./build.sh arm64` terminaron con estado 0; cada ejecución pasó `npm run typecheck`, 126 pruebas `aegis-core`, build optimizado y verificación SHA-256 de seis archivos regulares. `node scripts/verify-artifacts.mjs --verify release/macos/intel` y el equivalente `arm64` pasaron. `file` confirma Mach-O x86_64 y arm64; `vtool -show-build` reporta `minos 12.0`, SDK 13.1. ZIP contiene la app y avisos de licencias. No se ha probado apertura ni instalación de estos artefactos.
+
+---
 
 ## Fase 21 · Autoauditoría y riesgos de distribución
 

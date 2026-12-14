@@ -1,4 +1,5 @@
 # Privacidad
+La candidata `1.0.0-rc.1` no adjunta artefactos ni publica datos. La ausencia de telemetría no significa que servicios externos no reciban datos cuando se confirman las consultas descritas abajo.
 En **Bases de datos**, el JSON de metadatos se valida localmente y no se guarda en el historial. Se conservan el modo, motor, número de tablas y resultados, que pueden revelar relaciones entre tablas, restricciones y configuraciones mediante posiciones numéricas. El informe JSON omite el nombre y la ruta del proyecto. El laboratorio solo utiliza datos sintéticos.
 
 En **API y comunicaciones**, los documentos se procesan localmente. El historial y las exportaciones incluyen rutas, métodos, nombres de campos y restricciones. Usa identificadores ficticios: una ruta o un nombre pueden revelar datos privados. No se guarda el documento original ni se envía a un servidor.

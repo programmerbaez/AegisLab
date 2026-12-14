@@ -20,4 +20,4 @@
 19. Informes (parcial: formatos JSON/Markdown/HTML/XML/CSV/SARIF, filtros y exportación local; puntuaciones, gráficas, historial y PDF directo pendientes; [alcance actual](REPORTS.md))
 20. Regresiones y CI/CD (parcial: comparación pairwise de hallazgos y checks multiplataforma; Git local, CLI, incrementales, gates y tendencias históricas pendientes; [estado](PROJECT_STATUS.md#fase-20--comparación-de-auditorías-y-ci-parcial))
 21. Autoauditoría (parcial: revisión de código/dependencias y corrección de fuga en exportación; ejecución, medición runtime, Monterey/Windows y aprobación para distribución pendientes; [informe](SELF_AUDIT.md))
-22. Distribución
+22. Distribución (candidata `1.0.0-rc.1`; paquetes macOS Intel y cruce arm64 compilados localmente, sin firma/notarización. Pendientes ejecución en Apple Silicon, Windows, validación de instaladores y ciclos de actualización/recuperación; no aprobada para distribución.)

@@ -1,2 +1,2 @@
 # Seguridad
-Usar exclusivamente proyectos propios o autorizados. La fase 01 no contiene motores de auditoría. No publicar credenciales ni evidencias sensibles en reportes de errores. Definir un canal privado de reporte antes de publicar el repositorio.
+Usar exclusivamente proyectos propios o autorizados. No publicar credenciales ni evidencias sensibles en reportes de errores. No se ha establecido aquí un canal privado de reporte: no envíes detalles sensibles por canales públicos. La candidata `1.0.0-rc.1` no es una versión estable ni está aprobada para distribución; consulta [estado de seguridad y distribución](docs/PROJECT_STATUS.md).
