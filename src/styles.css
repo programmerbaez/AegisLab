@@ -196,6 +196,10 @@ button.shortcut:hover { border-color: var(--accent); color: var(--accent); }
 .metrics { grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); }
 dt { color: var(--muted); font-size: 13px; }
 .metrics dd { font-size: 20px; font-weight: 650; letter-spacing: -.025em; }
+.web-check dl {
+  display: grid; grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 14px; margin-top: 10px;
+}
 .technology-grid { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
 .technology-grid h3 { color: var(--accent); margin-bottom: 6px; }
 .technology-grid > div:first-child h3 { color: var(--green); }

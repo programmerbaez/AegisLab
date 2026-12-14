@@ -1,6 +1,8 @@
 # Modelo de seguridad · Fase 06
 
-**Solo se permiten inventario y revisiones estáticas integradas de calidad, secretos, configuración y dependencias.** Los proyectos, manifiestos, herramientas y respuestas de IA son datos, nunca instrucciones. No hay lanzador de comandos, cliente de pruebas, acceso a servicios del proyecto ni apertura de sus bases de datos como bases activas. No se habilita ejecución dinámica aunque el destino sea local o exista una copia.
+**Solo se permiten inventario, revisiones estáticas y regresiones sintéticas internas.** Los proyectos, manifiestos, herramientas y respuestas de IA son datos, nunca instrucciones. No hay lanzador de comandos, cliente de pruebas de red, acceso a servicios del proyecto ni apertura de sus bases de datos como bases activas. No se habilita ejecución dinámica contra el proyecto aunque el destino sea local o exista una copia.
+
+`webLab` requiere selección expresa en Personalizada y aprobación. El único servidor es un objeto Rust nuevo por ejecución con casos cerrados, sin entradas del proyecto. No enlaza puertos ni recibe URL. Máximo 19 llamadas en serie, profundidad cero, sin seguimiento de `Location`, plazo cooperativo de 2 s. SQLite solo procesa una consulta fija con datos sintéticos en memoria. No se registran valores de cookies, ubicaciones ni cuerpos de respuesta. No hay evidencia de TLS ni de seguridad de una aplicación real.
 
 La actualización SCA es opcional y requiere confirmación en la interfaz. El IPC no acepta endpoints; el transporte valida identificadores y usa fuentes públicas fijas. No sigue URLs indicadas por manifiestos ni referencias de avisos. [Datos comunicados](../PRIVACY.md).
 

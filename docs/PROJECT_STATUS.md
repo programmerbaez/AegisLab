@@ -1,4 +1,12 @@
-# Estado — Fase 09 · Análisis de composición de software
+# Estado — Fase 10 · Regresión web local (parcial)
+
+En **Nueva auditoría → Personalizada → Regresión web sintética**, revisar el alcance y aprobar el plan. `webLab` evalúa exclusivamente un servidor de prueba en memoria. **No audita la aplicación registrada.** La [Fase 06](SECURITY_MODEL.md) no proporciona aislamiento verificado ni prueba de identidad de servidores. No se admiten destinos, sockets, proxies, procesos ni tráfico de red. TLS queda bloqueado y el informe es parcial.
+
+Se contrastan 19 respuestas internas: encabezados, cookie, inicio/cierre y sesión posterior, CORS, métodos anunciados, depuración, error, redirección, formulario, tipo de archivo, consulta parametrizada SQLite en memoria, codificación HTML, token CSRF, catálogo de destinos, catálogo de archivos, acceso anónimo y tipo de entrada. Los controles de SQL, XSS y SSRF solo demuestran el comportamiento de esos ejemplos. No se cargan archivos ni se siguen enlaces. Profundidad 0, concurrencia 1, plazo de 2 s y parada cooperativa.
+
+Cada caso conserva expectativa, observación, evidencia mínima, confianza y referencia (OWASP WSTG, ASVS 4.0.3, Top 10:2021 o CWE). Las coincidencias sintéticas no cuentan como pruebas superadas del proyecto. `cargo test -p aegis-core --locked --offline web`: seis pruebas aprobadas, incluidas respuestas alteradas, privacidad, selección explícita y persistencia. Pendientes: aislamiento nativo, transporte HTTP real y negociación TLS. Sin validación interactiva ni Windows.
+
+## Fase 09 · Análisis de composición de software
 
 **Dependencias** permite analizar un proyecto registrado, buscar paquetes y filtrar por ecosistema, relación, avisos o actualización disponible. El inventario se obtiene de archivos, no de los binarios instalados. Una versión bloqueada o fijada es evidencia de resolución, no prueba de instalación. El SBOM CycloneDX 1.5 JSON incluye todo el inventario del último análisis, sin aplicar los filtros de pantalla.
 

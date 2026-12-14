@@ -8,7 +8,7 @@
 07. SAST (parcial: revisión léxica de calidad integrada; sin detección de vulnerabilidades)
 08. Secretos y configuración (implementada; historial local opcional limitado a objetos sueltos)
 09. [SCA](PROJECT_STATUS.md) (implementada: inventario, avisos públicos opcionales, caché local y CycloneDX)
-10. DAST local
+10. [DAST local](PROJECT_STATUS.md) (parcial: regresiones en memoria; servidores reales y TLS bloqueados)
 11. Autenticación y permisos
 12. API
 13. Bases de datos

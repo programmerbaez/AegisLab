@@ -105,6 +105,7 @@ impl Orchestrator {
                 source.clone(),
                 Arc::new(Secrets { history: false }),
                 Arc::new(Secrets { history: true }),
+                Arc::new(web::Lab),
             ],
             source,
             queue: Mutex::new(Queue {
@@ -195,7 +196,9 @@ impl Orchestrator {
             let mut e = scanner.descriptor();
             let has = |name| e.capabilities.iter().any(|c| c == name);
             let included = match profile {
-                _ if has("gitHistory") => profile == Profile::Custom && selected.contains(&e.id),
+                _ if has("gitHistory") || has("webLab") => {
+                    profile == Profile::Custom && selected.contains(&e.id)
+                }
                 Profile::Quick => has("inventory") || has("quick"),
                 Profile::Full => !has("deep") && !has("performance"),
                 Profile::Deep => !has("performance"),
@@ -216,6 +219,9 @@ impl Orchestrator {
             {
                 Some("resources")
             } else {
+                if has("webLab") {
+                    concurrency = 1;
+                }
                 concurrency = concurrency
                     .min(u32::from(prefs.cpu_percent) / u32::from(e.cpu_percent.max(1)))
                     .min(prefs.memory_mb / e.memory_mb.max(1));
@@ -420,6 +426,7 @@ impl Orchestrator {
         for (index, scanner) in self.engines.iter().enumerate() {
             let desc = job.plan.engines[index].clone();
             let mut result = Outcome {
+                checks: vec![],
                 findings: vec![],
                 engine: desc.id.clone(),
                 state: State::Skipped,
@@ -495,6 +502,7 @@ impl Orchestrator {
                                 State::Completed
                             };
                             result.metrics = report.metrics;
+                            result.checks = report.checks;
                             result.findings = report.findings;
                             if !report.partial {
                                 result.passed = report.passed;

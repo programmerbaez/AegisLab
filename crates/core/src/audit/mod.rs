@@ -1,7 +1,9 @@
 //! Planes aprobados y motores locales. No depende de Tauri.
 mod scheduler;
+mod web;
 pub use crate::quality::{Finding, Review};
 pub use scheduler::{ManualRead, Orchestrator};
+pub use web::{CheckStatus, WebCheck};
 #[cfg(test)]
 mod tests;
 
@@ -87,6 +89,8 @@ pub struct Job {
 #[serde(rename_all = "camelCase")]
 pub struct Outcome {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<WebCheck>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub findings: Vec<Finding>,
     pub engine: String,
     pub state: State,
@@ -125,6 +129,7 @@ impl Context<'_> {
 
 #[derive(Default)]
 pub struct Report {
+    pub checks: Vec<WebCheck>,
     pub findings: Vec<Finding>,
     pub passed: u32,
     pub metrics: BTreeMap<String, u64>,
@@ -184,7 +189,7 @@ impl Scanner for SourceCache {
             ]),
             partial: result.limited || result.files == 0,
             findings: result.findings,
-            passed: 0,
+            ..Report::default()
         })
     }
 }

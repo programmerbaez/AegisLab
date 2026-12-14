@@ -149,7 +149,7 @@ pub(crate) fn scan_secrets(
             ("limited".into(), pass.limited as u64),
         ]),
         findings: pass.findings,
-        passed: 0,
+        ..Report::default()
     })
 }
 

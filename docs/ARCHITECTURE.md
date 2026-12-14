@@ -3,6 +3,10 @@
 
 Flujo: React → invoke tipado → comandos Rust → Store → SQLite. El Store serializa acceso mediante Mutex; la configuración utiliza un único registro y migraciones transaccionales. La base se crea en el directorio de datos de la aplicación. El núcleo solo lee proyectos locales autorizados. La red es opcional y está limitada a consultas públicas de SCA.
 
+## Laboratorio web · Fase 10 parcial
+
+`audit/web.rs` implementa `Scanner` con contratos cerrados y compara las respuestas del servidor en memoria `audit/web/server.rs`. No existe adaptador de red. El plan reserva las dos plazas para una sola ejecución. `Outcome.checks` viaja por el IPC existente y se guarda en `job_json`; su ausencia en historiales anteriores equivale a una lista vacía. `matched` distingue los casos sintéticos de `passed`. TLS sin evaluar implica `partial`.
+
 ## Dependencias · Fase 09
 
 `src/Dependencies.tsx` → `scan_dependencies` → `ManualRead::dependencies`. Se comparten la barrera de parada, plazas, presupuesto, raíz por descriptor, `.gitignore` y exclusiones del proyecto. `sca/inventory.rs` agrupa por directorio, ecosistema y paquete. Límites: 4 MiB por archivo, 32 MiB por recorrido, 2048 archivos de dependencias y 20 000 entradas. `dependency_sbom` devuelve el último CycloneDX en memoria solo para su proyecto, sin releerlo.

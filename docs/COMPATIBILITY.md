@@ -1,4 +1,6 @@
 # Compatibilidad
+Fase 10 parcial: laboratorio en memoria sin dependencias ni permisos nuevos. macOS y Windows mantienen bloqueadas las pruebas contra servicios reales. Sin verificación nativa en Windows.
+
 Fase 09: `semver` 1.0.26 y `chrono` 0.4.46 (ya bloqueadas) para rangos y fechas UTC; `ureq` 3.5.2 (Rust 1.85+, sin características predeterminadas, con rustls) para HTTPS bloqueante en el hilo de trabajo. Las tres son MIT o Apache-2.0 y multiplataforma. No requieren OpenSSL del sistema, intérpretes, gestores de paquetes ni permisos nuevos del WebView. Validación nativa en Windows pendiente.
 
 Fase 08: dos dependencias ya bloqueadas pasan a uso directo del núcleo: `ring` 0.17.14 (Apache-2.0 e ISC) para HMAC y aleatoriedad del sistema, y `flate2` 1.1.11 (MIT o Apache-2.0) para zlib de objetos Git sin ejecutables. Ambas admiten macOS Intel y Windows; los bits de permisos POSIX solo se evalúan en Unix. No se requiere Git instalado.

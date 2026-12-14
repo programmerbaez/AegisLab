@@ -85,6 +85,10 @@ export interface Finding {
 export interface Outcome {
   engine: string; state: State; passed: number; metrics: Record<string, number>;
   error: string | null; elapsedMs: number; findings?: Finding[];
+  checks?: {
+    name: string; expected: string; observed: string; evidence: string; confidence: string;
+    status: 'passed' | 'failed' | 'blocked'; reference: string;
+  }[];
 }
 export interface Job {
   id: string; plan: Plan; state: State; progress: number; elapsedMs: number; results: Outcome[];

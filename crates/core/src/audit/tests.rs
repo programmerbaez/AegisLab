@@ -85,6 +85,55 @@ fn run(test: impl std::future::Future<Output = ()>) {
 }
 
 #[test]
+fn web_lab_requires_custom_approval_and_persists_only_synthetic_results() {
+    run(async {
+        let (_tmp, store, project) = fixture();
+        let worker = Arc::new(Orchestrator::new(store.clone(), |_| {}).unwrap());
+        for profile in [
+            Profile::Quick,
+            Profile::Full,
+            Profile::Deep,
+            Profile::Performance,
+            Profile::Custom,
+        ] {
+            let plan = worker.plan(project, profile, vec![], vec![]).unwrap();
+            assert!(plan
+                .engines
+                .iter()
+                .any(|e| e.id == "webLab" && e.skip.is_some()));
+        }
+        assert!(worker
+            .plan(
+                project,
+                Profile::Custom,
+                vec![],
+                vec!["http://127.0.0.1:8080/".into()]
+            )
+            .is_err());
+        let plan = worker
+            .plan(project, Profile::Custom, vec![], vec!["webLab".into()])
+            .unwrap();
+        assert_eq!(plan.concurrency, 1);
+        assert!(store.list_audits().unwrap().is_empty());
+        let job = wait(&store, &worker.approve(&plan.id).unwrap(), State::Partial).await;
+        let report = job.results.iter().find(|r| r.engine == "webLab").unwrap();
+        assert_eq!(report.state, State::Partial);
+        assert_eq!(report.passed, 0);
+        assert_eq!(report.metrics["requests"], 19);
+        assert_eq!(report.metrics["matched"], 19);
+        assert_eq!(report.metrics["blocked"], 1);
+        assert_eq!(report.metrics["failed"], 0);
+        assert_eq!(report.checks.len(), 20);
+        assert!(report.checks.iter().all(|c| !c.expected.is_empty()
+            && !c.observed.is_empty()
+            && !c.evidence.is_empty()
+            && !c.confidence.is_empty()
+            && !c.reference.is_empty()));
+        assert!(!serde_json::to_string(report).unwrap().contains("sid="));
+    });
+}
+
+#[test]
 fn approved_inventory_is_single_use_and_survives_reopen() {
     run(async {
         let (tmp, store, project) = fixture();
@@ -493,6 +542,7 @@ fn recovery_keeps_completed_engines_without_restarting() {
         progress: 50,
         elapsed_ms: 12,
         results: vec![Outcome {
+            checks: vec![],
             findings: vec![],
             engine: "first".into(),
             state: State::Completed,
