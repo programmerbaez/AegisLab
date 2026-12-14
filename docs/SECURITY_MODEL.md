@@ -4,6 +4,8 @@
 
 `webLab` requiere selección expresa en Personalizada y aprobación. El único servidor es un objeto Rust nuevo por ejecución con casos cerrados, sin entradas del proyecto. No enlaza puertos ni recibe URL. Máximo 19 llamadas en serie, profundidad cero, sin seguimiento de `Location`, plazo cooperativo de 2 s. SQLite solo procesa una consulta fija con datos sintéticos en memoria. No se registran valores de cookies, ubicaciones ni cuerpos de respuesta. No hay evidencia de TLS ni de seguridad de una aplicación real.
 
+`authLab` también exige selección y aprobación expresas. Solo admite tres identidades numeradas, dos organizaciones, tres roles y permisos booleanos. No acepta contraseñas, tokens, direcciones ni proveedores externos. Las sesiones, el servicio MFA y los registros viven en memoria; se prueban tres fallos fijos en una única cuenta de laboratorio, sin listas de credenciales. Cada ejecución es secuencial, con presupuesto cooperativo de 2 s y parada global. Los fallos intencionados de la aplicación incorrecta no alteran la autorización de AegisLab.
+
 La actualización SCA es opcional y requiere confirmación en la interfaz. El IPC no acepta endpoints; el transporte valida identificadores y usa fuentes públicas fijas. No sigue URLs indicadas por manifiestos ni referencias de avisos. [Datos comunicados](../PRIVACY.md).
 
 `secrets` incluye archivos de entorno no ignorados y nombres del índice Git. `gitHistory` requiere selección expresa en Personalizada. Las reglas no validan credenciales. Ningún candidato se incorpora a la evidencia, logs, IPC o SQLite; no hay canal de IA ni exportación de secretos. Las rutas relativas siguen siendo metadatos privados: evita incluir credenciales en nombres.

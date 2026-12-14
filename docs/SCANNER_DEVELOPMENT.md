@@ -28,6 +28,8 @@ Se reaplican `.gitignore` y exclusiones en cada recorrido; no se lee `.env*`. La
 | `performance` | Solo `performance` |
 | `custom` | Identificadores seleccionados en el catálogo |
 
+`gitHistory`, `webLab` y `authLab` son excepciones: solo se incluyen por selección expresa en `custom`. `plan_audit` admite un quinto argumento `auth` obligatorio exclusivamente para `authLab`; la matriz de expectativas queda vinculada al plan aprobado. Las comprobaciones y decisiones sintéticas no incrementan `passed`.
+
 Solo se admite `readOnly`, exactamente `["local"]` y compatibilidad universal (`*`). Al preparar se abre la raíz registrada para fijar su identidad; no se enumeran archivos antes de aprobar. Un motor queda fuera por `profile`, `risk`, `requirements`, `technology` o `resources`. Hoy rápida, completa y profunda incluyen el mismo inventario; rendimiento no tiene motor. Nunca se sustituye por una simulación.
 
 ## Plan y autorización

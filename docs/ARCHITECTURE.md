@@ -3,6 +3,12 @@
 
 Flujo: React → invoke tipado → comandos Rust → Store → SQLite. El Store serializa acceso mediante Mutex; la configuración utiliza un único registro y migraciones transaccionales. La base se crea en el directorio de datos de la aplicación. El núcleo solo lee proyectos locales autorizados. La red es opcional y está limitada a consultas públicas de SCA.
 
+## Autenticación y autorización · Fase 11
+
+`plan_audit` recibe `auth` solo para `authLab` en Personalizada. `AuthConfig` usa arreglos de tamaño fijo y categorías cerradas. El orquestador conserva la configuración en el plan de un solo uso, la compara al aprobar y reserva las dos plazas. `audit/auth/session.rs` proporciona el principal autenticado; `audit/auth.rs` contrasta la política esperada con la aplicación sintética, que solo recibe las cuentas y la variante. Los registros se reinician antes de cada operación.
+
+`Outcome.matrix` contiene cuenta, rol, destino, acción, decisión esperada y observada. `checks` contiene las comprobaciones de sesión y middleware. Los campos nuevos de `job_json` son opcionales para leer historiales anteriores. Las métricas `matched` y `failed` suman ambos grupos, sin acreditar pruebas superadas del proyecto.
+
 ## Laboratorio web · Fase 10 parcial
 
 `audit/web.rs` implementa `Scanner` con contratos cerrados y compara las respuestas del servidor en memoria `audit/web/server.rs`. No existe adaptador de red. El plan reserva las dos plazas para una sola ejecución. `Outcome.checks` viaja por el IPC existente y se guarda en `job_json`; su ausencia en historiales anteriores equivale a una lista vacía. `matched` distingue los casos sintéticos de `passed`. TLS sin evaluar implica `partial`.

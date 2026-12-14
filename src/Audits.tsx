@@ -3,6 +3,7 @@ import { isTauri } from '@tauri-apps/api/core';
 import { ClipboardList, Folder, Laptop, SlidersHorizontal, X } from 'lucide-react';
 import { approveAudit, cancelAudit, listAudits, planAudit, reviewFinding, type Finding, type Job, type Outcome, type Plan, type Profile, type Project } from './ipc';
 import { isLabel, Labels, type Label } from './labels';
+import { AuthLab, AuthMatrix, authDefaults, authScope, validOrgs } from './AuthLab';
 
 const profiles: Record<Profile, Label> = {
   quick: 'Rápida', full: 'Completa', deep: 'Profunda', performance: 'Rendimiento', custom: 'Personalizada',
@@ -26,7 +27,7 @@ const checkStates = { passed: 'Superada', failed: 'Fallida', blocked: 'Bloqueada
 const engineNames: Record<string, Label> = {
   inventory: 'Inventario del proyecto', quality: 'Calidad y mantenibilidad',
   secrets: 'Secretos en archivos', gitHistory: 'Secretos en el historial de Git',
-  webLab: 'Regresión web sintética',
+  webLab: 'Regresión web sintética', authLab: 'Simulación de permisos y sesiones',
 };
 const scope = 'Inventario, calidad y búsqueda de secretos en modo de lectura. No se ejecuta código ni se validan credenciales.';
 const profileScope = 'Rápida solo incluye inventario. Completa y Profunda añaden calidad y búsqueda de secretos. El historial de Git solo se revisa si lo seleccionas en Personalizada.';
@@ -63,10 +64,11 @@ function PlanDetails({ plan, preview = false }: { plan: Plan; preview?: boolean 
       <strong>{terms.get(engine.id) ?? engine.id} v{engine.version} · {engine.skip ? t(skips[engine.skip]) : t('Incluido')}</strong>
       <p>CPU {engine.cpuPercent}% · {engine.memoryMb} MiB · {t('Tiempo máximo')}: {engine.timeoutMs} ms</p>
       <p>{t('Riesgo')}: {engine.risk === 'readOnly' ? t('Solo lectura') : engine.risk}
-        {' · '}{engine.id === 'webLab' ? t(webScope) : engine.id === 'quality' ? t(qualityScope)
+        {' · '}{engine.id === 'authLab' ? t(authScope) : engine.id === 'webLab' ? t(webScope) : engine.id === 'quality' ? t(qualityScope)
           : `${t('Tecnologías')}: ${engine.technologies.includes('*') ? t('Todas') : engine.technologies.join(', ') || t('Todas')}`}</p>
       {engine.id === 'quality' && !engine.skip && <p>{t(qualityLimits)}</p>}
       {engine.id === 'webLab' && !engine.skip && <p>{t(webLimits)}</p>}
+      {engine.id === 'authLab' && plan.auth && <AuthLab config={plan.auth} />}
       {engine.id === 'secrets' && !engine.skip && <p>{t('También se revisan el índice local de Git y los archivos .env no ignorados.')}</p>}
       {engine.id === 'gitHistory' && !engine.skip && <p>{t(gitScope)}</p>}
       <p>{t('Funciones')}: {describe(engine.capabilities)} · {t('Requisitos')}: {describe(engine.requirements)}
@@ -85,6 +87,9 @@ export function NewAudit({ projects, exclusions, navigate, busy, blocked, edit, 
   const [projectId, setProjectId] = useState(projects[0]?.id);
   const [profile, setProfile] = useState<Profile>(startFull ? 'full' : 'quick');
   const [engines, setEngines] = useState<string[]>([]);
+  const [auth, setAuth] = useState(authDefaults);
+  const includeAuth = profile === 'custom' && engines.includes('authLab');
+  const invalidAuth = includeAuth && !validOrgs(auth);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [pending, setPending] = useState(false);
@@ -98,15 +103,17 @@ export function NewAudit({ projects, exclusions, navigate, busy, blocked, edit, 
   const patterns = exclusions[projectId] ?? [];
   const eligible = plan?.engines.some(engine => engine.skip === null);
   function clearOptIns() {
-    setEngines(current => current.filter(id => id !== 'gitHistory' && id !== 'webLab'));
+    setEngines(current => current.filter(id => id !== 'gitHistory' && id !== 'webLab' && id !== 'authLab'));
+    setAuth(authDefaults);
+    setConfirmed(false);
   }
   async function prepare() {
-    if (blocked || pending) return;
+    if (blocked || pending || invalidAuth) return;
     setPending(true);
     setConfirmed(false);
     setError(null);
     try {
-      setPlan(await planAudit(projectId, profile, patterns, profile === 'custom' ? engines : []));
+      setPlan(await planAudit(projectId, profile, patterns, profile === 'custom' ? engines : [], includeAuth ? auth : undefined));
     } catch { setError('No se pudo preparar el plan. Revisa el proyecto y las exclusiones.'); }
     finally { setPending(false); }
   }
@@ -133,7 +140,7 @@ export function NewAudit({ projects, exclusions, navigate, busy, blocked, edit, 
         <PlanDetails plan={plan} preview />
         {eligible ? <label className="flex gap-2 items-start">
           <input type="checkbox" checked={confirmed} disabled={pending} onChange={e => setConfirmed(e.target.checked)} />
-          {t(plan.engines.some(engine => engine.id === 'webLab' && !engine.skip)
+          {t(plan.engines.some(engine => (engine.id === 'webLab' || engine.id === 'authLab') && !engine.skip)
             ? 'He revisado el plan y autorizo las tareas incluidas, también la simulación local.'
             : 'He revisado el plan y autorizo la lectura de estos archivos.')}
         </label> : <p role="status">{t('No hay motores compatibles. Cambia el perfil o revisa los límites de recursos.')}</p>}
@@ -171,17 +178,23 @@ export function NewAudit({ projects, exclusions, navigate, busy, blocked, edit, 
           {Object.entries(engineNames).map(([id, label]) => <div key={id}>
             <label className="flex gap-2">
               <input type="checkbox" disabled={pending} checked={engines.includes(id)}
-                aria-describedby={id === 'webLab' || id === 'gitHistory' ? `${id}-scope` : undefined}
+                aria-describedby={id === 'webLab' || id === 'gitHistory' || id === 'authLab' ? `${id}-scope` : undefined}
                 onChange={e => setEngines(e.target.checked ? [...engines, id] : engines.filter(item => item !== id))} />
               {t(label)} ({id})
             </label>
             {(id === 'webLab' || id === 'gitHistory') &&
               <p id={`${id}-scope`} className="mt-1 text-sm">{id === 'webLab' ? `${t(webScope)} ${t(webLimits)}` : t(gitScope)}</p>}
+            {id === 'authLab' && <>
+              <p id="authLab-scope" className="mt-1 text-sm">{t(authScope)}</p>
+              {includeAuth && <fieldset disabled={pending} className="notice mt-3 min-w-0">
+                <AuthLab config={auth} onChange={setAuth} />
+              </fieldset>}
+            </>}
           </div>)}
         </>}
         <p>{t('Revisa el plan antes de aprobarlo. Prepararlo no inicia la auditoría.')}</p>
         {error && <p className="error" role="alert">{t(error)}</p>}
-        <button className="primary justify-self-end" disabled={blocked || pending || (profile === 'custom' && !engines.length)}
+        <button className="primary justify-self-end" disabled={blocked || pending || invalidAuth || (profile === 'custom' && !engines.length)}
           onClick={() => void prepare()}>{t(pending ? 'Preparando…' : 'Preparar plan')}</button>
       </section>}
     </>}
@@ -192,12 +205,14 @@ function ResultSummary({ result }: { result: Outcome }) {
   const t = useContext(Labels);
   const text = (value: string) => isLabel(value) ? t(value) : value;
   const webLab = result.engine === 'webLab';
-  const state = webLab && result.state === 'completed' &&
+  const authLab = result.engine === 'authLab';
+  const state = (webLab || authLab) && result.state === 'completed' &&
     (result.metrics.blocked > 0 || result.checks?.some(check => check.status === 'blocked')) ? 'partial' : result.state;
   const reason = result.state === 'skipped' && Object.entries(skips).find(([code]) => code === result.error)?.[1];
   return <>
     <h3>{engineNames[result.engine] ? t(engineNames[result.engine]) : result.engine} · {t(states[state])} · {result.elapsedMs} ms</h3>
     {webLab && state !== 'skipped' && <p>{t(webScope)} {t(webLimits)}</p>}
+    {authLab && state !== 'skipped' && <p>{t(authScope)}</p>}
     {result.engine === 'gitHistory' && result.state !== 'skipped' && <p>{t(gitScope)}</p>}
     {reason && <p>{t(reason)}</p>}
     {result.state === 'failed' && <p className="error">{t('No se pudo completar el análisis.')}</p>}
@@ -207,7 +222,9 @@ function ResultSummary({ result }: { result: Outcome }) {
       {Object.entries(result.metrics).map(([key, value]) => metrics[key] &&
         <div key={key}><dt>{t(metrics[key])}</dt><dd>{value}</dd></div>)}
     </dl>}
-    {webLab && !!result.checks?.length && <div className="grid gap-2">
+    {authLab && !!result.matrix?.length && <AuthMatrix rows={result.matrix} />}
+    {(webLab || authLab) && !!result.checks?.length && <div className="grid gap-2">
+      {authLab && <h3>{t('Comprobaciones de sesión')}</h3>}
       {result.checks.map((check, index) => <details className="notice web-check" key={`${check.name}-${index}`}>
         <summary>{text(check.name)} · {t(checkStates[check.status])}</summary>
         <dl>

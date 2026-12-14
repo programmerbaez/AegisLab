@@ -70,9 +70,15 @@ interface Engine {
   risk: string; cpuPercent: number; memoryMb: number; timeoutMs: number; parameters: string[];
   skip: 'profile' | 'resources' | 'requirements' | 'risk' | 'technology' | null;
 }
+export interface AuthConfig {
+  fixture: 'correct' | 'incorrect';
+  accounts: { role: 'reader' | 'editor' | 'admin'; org: 1 | 2 }[];
+  permissions: { own: boolean[]; peer: boolean[]; admin: boolean }[];
+}
 export interface Plan {
   id: string; projectId: number; project: string; path: string; profile: Profile;
   exclusions: string[]; engines: Engine[]; concurrency: number;
+  auth?: AuthConfig;
 }
 type State = 'queued' | 'running' | 'cancelling' | 'cancelled' | 'completed' | 'partial' |
   'failed' | 'timedOut' | 'skipped' | 'interrupted';
@@ -85,6 +91,7 @@ export interface Finding {
 export interface Outcome {
   engine: string; state: State; passed: number; metrics: Record<string, number>;
   error: string | null; elapsedMs: number; findings?: Finding[];
+  matrix?: { user: number; role: string; target: string; action: string; expected: boolean; observed: boolean }[];
   checks?: {
     name: string; expected: string; observed: string; evidence: string; confidence: string;
     status: 'passed' | 'failed' | 'blocked'; reference: string;
@@ -93,8 +100,8 @@ export interface Outcome {
 export interface Job {
   id: string; plan: Plan; state: State; progress: number; elapsedMs: number; results: Outcome[];
 }
-export const planAudit = (projectId: number, profile: Profile, exclusions: string[], engines: string[]) =>
-  invoke<Plan>('plan_audit', { projectId, profile, exclusions, engines });
+export const planAudit = (projectId: number, profile: Profile, exclusions: string[], engines: string[], auth?: AuthConfig) =>
+  invoke<Plan>('plan_audit', { projectId, profile, exclusions, engines, auth });
 export const approveAudit = (planId: string) => invoke<string>('approve_audit', { planId });
 export const listAudits = () => invoke<Job[]>('list_audits');
 export const reviewFinding = (jobId: string, engine: string, id: string, review: Required<Finding>['review']) =>

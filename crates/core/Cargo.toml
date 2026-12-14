@@ -11,6 +11,7 @@ cap-fs-ext = "=3.4.5"
 ignore = "=0.4.23"
 regex = "=1.13.2"
 ring = "=0.17.14"
+base64 = "=0.22.1"
 flate2 = "=1.1.11"
 semver = "=1.0.26"
 chrono = { version = "=0.4.46", default-features = false, features = ["std"] }

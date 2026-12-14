@@ -9,7 +9,7 @@
 08. Secretos y configuración (implementada; historial local opcional limitado a objetos sueltos)
 09. [SCA](PROJECT_STATUS.md) (implementada: inventario, avisos públicos opcionales, caché local y CycloneDX)
 10. [DAST local](PROJECT_STATUS.md) (parcial: regresiones en memoria; servidores reales y TLS bloqueados)
-11. Autenticación y permisos
+11. [Autenticación y permisos](PROJECT_STATUS.md) (laboratorio sintético en memoria; sin servicios reales)
 12. API
 13. Bases de datos
 14. Fuzzing

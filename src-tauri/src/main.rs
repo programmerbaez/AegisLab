@@ -272,9 +272,12 @@ async fn plan_audit(
     profile: Profile,
     exclusions: Vec<String>,
     engines: Vec<String>,
+    auth: Option<aegis_core::audit::AuthConfig>,
     audits: State<'_, Audits>,
 ) -> Result<Plan, String> {
-    let result = audits.get()?.plan(project_id, profile, exclusions, engines);
+    let result = audits
+        .get()?
+        .plan_with_auth(project_id, profile, exclusions, engines, auth);
     tracing::info!(ok = result.is_ok(), "Plan local");
     result
 }

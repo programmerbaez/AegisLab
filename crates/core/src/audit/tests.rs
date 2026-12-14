@@ -85,6 +85,104 @@ fn run(test: impl std::future::Future<Output = ()>) {
 }
 
 #[test]
+fn auth_lab_freezes_expectations_and_detects_policy_regressions() {
+    run(async {
+        let (_tmp, store, project) = fixture();
+        let worker = Arc::new(Orchestrator::new(store.clone(), |_| {}).unwrap());
+        let off = [false; 4];
+        let on = [true; 4];
+        let mut config = serde_json::json!({
+            "fixture":"correct",
+            "accounts":[{"role":"reader","org":1},{"role":"editor","org":1},{"role":"admin","org":2}],
+            "permissions":[
+                {"own":[false,true,false,false],"peer":off,"admin":false},
+                {"own":on,"peer":off,"admin":false},
+                {"own":on,"peer":on,"admin":true}
+            ]
+        });
+        let plan = |value: &serde_json::Value| {
+            worker.plan_with_auth(
+                project,
+                Profile::Custom,
+                vec![],
+                vec!["authLab".into()],
+                Some(serde_json::from_value(value.clone()).unwrap()),
+            )
+        };
+        assert!(worker
+            .plan(project, Profile::Custom, vec![], vec!["authLab".into()])
+            .is_err());
+        for profile in [
+            Profile::Quick,
+            Profile::Full,
+            Profile::Deep,
+            Profile::Performance,
+        ] {
+            assert!(worker
+                .plan(project, profile, vec![], vec![])
+                .unwrap()
+                .engines
+                .iter()
+                .any(|e| e.id == "authLab" && e.skip.is_some()));
+        }
+        let mut invalid = config.clone();
+        invalid["accounts"][2]["org"] = 1.into();
+        assert!(plan(&invalid).is_err());
+        invalid["accounts"][0]["password"] = "forbidden".into();
+        assert!(serde_json::from_value::<AuthConfig>(invalid).is_err());
+        let correct = plan(&config).unwrap();
+        assert_eq!(correct.concurrency, 1);
+        config["fixture"] = "incorrect".into();
+        let incorrect = plan(&config).unwrap();
+        assert!(store.list_audits().unwrap().is_empty());
+        let execute = |p: Plan| {
+            let id = worker.approve(&p.id).unwrap();
+            assert!(worker.approve(&p.id).is_err());
+            let db = store.clone();
+            async move {
+                let job = wait(&db, &id, State::Completed).await;
+                assert_eq!(job.plan.auth, p.auth);
+                job.results
+                    .into_iter()
+                    .find(|r| r.engine == "authLab")
+                    .unwrap()
+            }
+        };
+        let result = execute(correct).await;
+        assert_eq!(result.matrix.len(), 39);
+        assert_eq!(result.metrics["failed"], 0);
+        assert_eq!(result.checks.len(), 27);
+        assert_eq!(result.metrics["matched"], 66);
+        let stored = serde_json::to_string(&result).unwrap();
+        assert!(!stored.contains("eyJhbGci"));
+        assert!(!stored.contains("\"password\""));
+        assert_eq!(result.passed, 0);
+        let bad = execute(incorrect).await;
+        assert_eq!(bad.metrics["failed"], 9);
+        assert!(bad
+            .checks
+            .iter()
+            .any(|check| check.status == CheckStatus::Failed));
+        let matrix = serde_json::to_value(&bad.matrix).unwrap();
+        for (user, target, action) in [(1, "U2", "read"), (3, "U1", "read"), (2, "admin", "access")]
+        {
+            assert!(matrix.as_array().unwrap().iter().any(|d| d["user"] == user
+                && d["target"] == target
+                && d["action"] == action
+                && d["expected"] == false
+                && d["observed"] == true));
+        }
+        config["fixture"] = "correct".into();
+        config["accounts"][2]["org"] = 1.into();
+        config["accounts"][1]["org"] = 2.into();
+        config["permissions"][0]["own"][3] = true.into();
+        let edited = execute(plan(&config).unwrap()).await;
+        assert_eq!(edited.metrics["failed"], 1);
+        assert!(edited.matrix.iter().any(|d| d.expected && !d.observed));
+    });
+}
+
+#[test]
 fn web_lab_requires_custom_approval_and_persists_only_synthetic_results() {
     run(async {
         let (_tmp, store, project) = fixture();
@@ -542,6 +640,7 @@ fn recovery_keeps_completed_engines_without_restarting() {
         progress: 50,
         elapsed_ms: 12,
         results: vec![Outcome {
+            matrix: vec![],
             checks: vec![],
             findings: vec![],
             engine: "first".into(),

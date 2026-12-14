@@ -1,4 +1,18 @@
-# Estado — Fase 10 · Regresión web local (parcial)
+# Estado — Fase 11 · Autenticación y autorización en laboratorio
+
+En **Nueva auditoría → Personalizada**, seleccionar `authLab`. Elegir la aplicación ficticia, asignar rol y organización a U1, U2 y U3, configurar permisos esperados y aprobar el plan. Deben estar representadas las dos organizaciones. No se solicitan credenciales. El laboratorio **no ejecuta ni certifica la aplicación registrada**: la [Fase 06](SECURITY_MODEL.md) mantiene bloqueados los servicios reales.
+
+| Política de referencia | Registros propios | De otra cuenta de la misma organización | Administración |
+| --- | --- | --- | --- |
+| Lector | Leer | Ninguno | No |
+| Editor | Crear, leer, modificar y eliminar | Ninguno | No |
+| Administrador | Todas | Todas | Sí |
+
+Los permisos editados cambian las expectativas, no la aplicación de prueba. El acceso entre organizaciones siempre debe denegarse. Cada ejecución compara 36 operaciones (tres cuentas × tres propietarios × cuatro acciones) y tres accesos administrativos. La aplicación incorrecta permite lecturas ajenas, acceso administrativo sin el rol y entrada anónima a administración. Con la configuración inicial genera nueve discrepancias, incluida la del middleware. «Completada» indica que se evaluaron los casos, no que todos coincidieron.
+
+El informe añade 27 controles de inicio y cierre, expiración y revocación, JWT HS256, cookies, recuperación, MFA simulado, política de contraseñas, bloqueo tras tres fallos sintéticos y middleware. Son pruebas de componentes con reloj simulado, no flujos de navegador, correo ni proveedores externos. Se conservan las categorías del plan y los resultados, no los secretos de sesión. Para reproducir las pruebas: `cargo test -p aegis-core --offline --locked auth`.
+
+## Fase 10 · Regresión web local (parcial)
 
 En **Nueva auditoría → Personalizada → Regresión web sintética**, revisar el alcance y aprobar el plan. `webLab` evalúa exclusivamente un servidor de prueba en memoria. **No audita la aplicación registrada.** La [Fase 06](SECURITY_MODEL.md) no proporciona aislamiento verificado ni prueba de identidad de servidores. No se admiten destinos, sockets, proxies, procesos ni tráfico de red. TLS queda bloqueado y el informe es parcial.
 

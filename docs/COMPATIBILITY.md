@@ -1,4 +1,6 @@
 # Compatibilidad
+Fase 11: `base64` 0.22.1, ya en Cargo.lock, se declara directamente para Base64url sin relleno de JWT. Rust multiplataforma, licencia MIT o Apache-2.0; se reutiliza `ring` para HMAC. Sin servicios, permisos ni bibliotecas del sistema adicionales. Windows sin validación nativa.
+
 Fase 10 parcial: laboratorio en memoria sin dependencias ni permisos nuevos. macOS y Windows mantienen bloqueadas las pruebas contra servicios reales. Sin verificación nativa en Windows.
 
 Fase 09: `semver` 1.0.26 y `chrono` 0.4.46 (ya bloqueadas) para rangos y fechas UTC; `ureq` 3.5.2 (Rust 1.85+, sin características predeterminadas, con rustls) para HTTPS bloqueante en el hilo de trabajo. Las tres son MIT o Apache-2.0 y multiplataforma. No requieren OpenSSL del sistema, intérpretes, gestores de paquetes ni permisos nuevos del WebView. Validación nativa en Windows pendiente.
