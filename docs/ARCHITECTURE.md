@@ -1,7 +1,15 @@
 # Arquitectura
 `src/` contiene presentación React, estilos y contrato IPC. `src-tauri/` compone la aplicación, resuelve rutas del sistema, gestiona archivos y expone comandos específicos. `crates/core/` contiene modelos, errores y almacenamiento sin dependencia de Tauri.
 
-Flujo: React → invoke tipado → comandos Rust → Store → SQLite. El Store serializa acceso mediante Mutex; la configuración utiliza un único registro y migraciones transaccionales. La base se crea en el directorio de datos de la aplicación. El núcleo solo lee proyectos locales autorizados, sin red.
+Flujo: React → invoke tipado → comandos Rust → Store → SQLite. El Store serializa acceso mediante Mutex; la configuración utiliza un único registro y migraciones transaccionales. La base se crea en el directorio de datos de la aplicación. El núcleo solo lee proyectos locales autorizados. La red es opcional y está limitada a consultas públicas de SCA.
+
+## Dependencias · Fase 09
+
+`src/Dependencies.tsx` → `scan_dependencies` → `ManualRead::dependencies`. Se comparten la barrera de parada, plazas, presupuesto, raíz por descriptor, `.gitignore` y exclusiones del proyecto. `sca/inventory.rs` agrupa por directorio, ecosistema y paquete. Límites: 4 MiB por archivo, 32 MiB por recorrido, 2048 archivos de dependencias y 20 000 entradas. `dependency_sbom` devuelve el último CycloneDX en memoria solo para su proyecto, sin releerlo.
+
+`sca/feed.rs` consulta OSV por paquete (incluido RustSec mediante OSV) y `advisory.rs` contrasta las versiones localmente. GitHub Advisory Database y NVD complementan gravedad por identificador, no por similitud de nombres. `transport.rs` solo usa HTTPS a destinos fijos, sin redirecciones ni proxy del entorno. Hasta 120 solicitudes por actualización, ventana de 65 s, 5 s por intento, tres intentos como máximo, pausas por fuente, 429/Retry-After, cuatro páginas OSV y 4 MiB por respuesta.
+
+`sca-v1.sqlite3`, en la caché privada de la aplicación, conserva metadatos por SHA-256 de ecosistema, nombre y versión. Se lee sin escritura en modo local. Una respuesta incompleta puede añadir coincidencias verificadas, pero no borrar avisos anteriores. Sin datos se informa cobertura parcial. No cambia el esquema de la base principal.
 
 ## Secretos y configuración · Fase 08
 

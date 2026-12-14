@@ -211,6 +211,36 @@ async fn detect_project(
 }
 
 #[tauri::command]
+async fn scan_dependencies(
+    project_id: i64,
+    online: bool,
+    exclusions: Vec<String>,
+    app: tauri::AppHandle,
+) -> Result<aegis_core::sca::Report, String> {
+    let mut detector = app.state::<Reader>().idle()?;
+    let request = app.state::<Audits>().get()?.begin_detection()?;
+    let cache = app
+        .try_state::<Files>()
+        .and_then(|files| files.dependency_cache().ok());
+    tauri::async_runtime::spawn_blocking(move || {
+        request.dependencies(
+            &mut detector,
+            project_id,
+            &exclusions,
+            cache.as_deref(),
+            online,
+        )
+    })
+    .await
+    .map_err(|_| "No se pudo completar el análisis de dependencias")?
+}
+
+#[tauri::command]
+fn dependency_sbom(project_id: i64, reader: State<'_, Reader>) -> Result<String, String> {
+    reader.idle()?.dependency_sbom(project_id)
+}
+
+#[tauri::command]
 fn cancel_detection(audits: State<'_, Audits>) -> Result<(), String> {
     audits.get()?.cancel_detection();
     tracing::info!("Cancelación de detección solicitada");
@@ -299,7 +329,8 @@ async fn clear_cache(
     reader: State<'_, Reader>,
     audits: State<'_, Audits>,
 ) -> Result<(), String> {
-    *reader.idle()? = Detector::default();
+    let mut detector = reader.idle()?;
+    *detector = Detector::default();
     if let Ok(worker) = audits.get() {
         worker.clear_source_cache();
     }
@@ -382,6 +413,7 @@ fn main() {
             reset_preferences, export_preferences, import_preferences,
             get_projects, add_project, update_project, remove_project,
             detect_project, cancel_detection, backup, clear_cache,
+            scan_dependencies, dependency_sbom,
             security_stopped, stop_all, resume_operations,
             plan_audit, approve_audit, cancel_audit, list_audits, review_finding
         ])

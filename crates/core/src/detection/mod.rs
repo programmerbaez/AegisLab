@@ -1,6 +1,6 @@
 mod rules;
 mod walk;
-pub(crate) use walk::{scan_secrets, Scope, SourceCache};
+pub(crate) use walk::{scan_dependencies, scan_secrets, Scope, SourceCache};
 
 use crate::Store;
 use serde::Serialize;
@@ -45,11 +45,20 @@ pub struct Detection {
 // Una sola raíz por sesión de lectura. Nunca se conserva el contenido original.
 #[derive(Default)]
 pub struct Detector {
+    pub(crate) sbom: Option<(i64, String)>,
     root: Option<(u64, u64)>,
     files: HashMap<String, walk::Cached>,
 }
 
 impl Detector {
+    pub fn dependency_sbom(&self, id: i64) -> Result<String, String> {
+        self.sbom
+            .as_ref()
+            .filter(|(project, _)| *project == id)
+            .map(|(_, json)| json.clone())
+            .ok_or_else(|| "Vuelve a analizar las dependencias del proyecto".into())
+    }
+
     pub(crate) fn detect(
         &mut self,
         store: &Store,

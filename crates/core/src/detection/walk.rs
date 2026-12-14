@@ -230,6 +230,7 @@ impl SourceCache {
             &HashMap::new(),
             Some(&mut pass),
             None,
+            None,
         )?;
         pass.summary.limited |= scan.limited;
         pass.summary
@@ -246,6 +247,7 @@ impl SourceCache {
 }
 
 struct Walker<'a> {
+    dependencies: Option<&'a mut crate::sca::Workspace>,
     exposure: Option<&'a mut exposure::Pass>,
     source: Option<&'a mut SourcePass>,
     cancel: &'a AtomicBool,
@@ -264,7 +266,25 @@ pub(super) fn scan(
     cancel: &AtomicBool,
     previous: &HashMap<String, Cached>,
 ) -> Result<Scan, String> {
-    traverse(root, exclusions, cancel, previous, None, None)
+    traverse(root, exclusions, cancel, previous, None, None, None)
+}
+
+pub(crate) fn scan_dependencies(
+    root: &Scope,
+    exclusions: &[String],
+    cancel: &AtomicBool,
+) -> Result<crate::sca::Report, String> {
+    let mut workspace = crate::sca::Workspace::default();
+    let scan = traverse(
+        root,
+        exclusions,
+        cancel,
+        &HashMap::new(),
+        None,
+        None,
+        Some(&mut workspace),
+    )?;
+    Ok(workspace.finish(scan.limited))
 }
 
 fn traverse(
@@ -274,9 +294,11 @@ fn traverse(
     previous: &HashMap<String, Cached>,
     source: Option<&mut SourcePass>,
     exposure: Option<&mut exposure::Pass>,
+    dependencies: Option<&mut crate::sca::Workspace>,
 ) -> Result<Scan, String> {
     check(cancel)?;
     let mut walker = Walker {
+        dependencies,
         exposure,
         source,
         cancel,
@@ -437,7 +459,8 @@ impl Walker<'_> {
 
     fn visit(&mut self, dir: &Dir, prefix: &str, depth: usize) -> Result<(), String> {
         check(self.cancel)?;
-        let analyzing = self.source.is_some() || self.exposure.is_some();
+        let analyzing =
+            self.source.is_some() || self.exposure.is_some() || self.dependencies.is_some();
         let entries = match dir.entries() {
             Ok(entries) => entries,
             Err(_) if depth == 0 => return Err(ROOT_ERROR.into()),
@@ -499,12 +522,20 @@ impl Walker<'_> {
                     self.result.limited |= analyzing;
                     self.result.skipped += 1;
                 }
-            } else if self.source.is_some()
-                && (name.to_ascii_lowercase().starts_with(".env") || !quality::supports(&path))
+            } else if (self.source.is_some()
+                && (name.to_ascii_lowercase().starts_with(".env") || !quality::supports(&path)))
+                || (self.dependencies.is_some() && !crate::sca::supports(&name))
             {
                 continue;
             } else if let Some((file, stamp)) = regular(dir, &name, &meta) {
-                if let Some(pass) = self.exposure.take() {
+                if let Some(pass) = self.dependencies.take() {
+                    if let Some(text) = self.text(file, &stamp, 4 * 1024 * 1024) {
+                        pass.file(prefix, &name, &text);
+                    } else {
+                        self.result.limited = true;
+                    }
+                    self.dependencies = Some(pass);
+                } else if let Some(pass) = self.exposure.take() {
                     let text = self.text(file, &stamp, MAX_FILE);
                     pass.file(
                         &path,
@@ -951,6 +982,7 @@ mod tests {
         fs::write(root.join("package.json"), "{}").unwrap();
         let dir = Scope::open(&root).unwrap().dir;
         let mut walker = Walker {
+            dependencies: None,
             exposure: None,
             source: None,
             cancel: &AtomicBool::new(false),

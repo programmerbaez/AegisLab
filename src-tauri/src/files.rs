@@ -35,6 +35,12 @@ impl Files {
         })
     }
 
+    pub fn dependency_cache(&self) -> io::Result<PathBuf> {
+        check_dir(self.cache.parent().unwrap())?;
+        check_dir(&self.cache)?;
+        Ok(self.cache.join("sca-v1.sqlite3"))
+    }
+
     pub fn clear_cache(&self) -> io::Result<()> {
         check_dir(self.cache.parent().unwrap())?;
         check_dir(&self.cache)?;

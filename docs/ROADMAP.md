@@ -7,7 +7,7 @@
 06. [Seguridad y alcance](SECURITY_MODEL.md) (barreras implementadas; ejecución dinámica bloqueada sin sandbox nativo verificado)
 07. SAST (parcial: revisión léxica de calidad integrada; sin detección de vulnerabilidades)
 08. Secretos y configuración (implementada; historial local opcional limitado a objetos sueltos)
-09. SCA
+09. [SCA](PROJECT_STATUS.md) (implementada: inventario, avisos públicos opcionales, caché local y CycloneDX)
 10. DAST local
 11. Autenticación y permisos
 12. API

@@ -51,6 +51,31 @@ pub struct ManualRead {
 }
 
 impl ManualRead {
+    pub fn dependencies(
+        self,
+        detector: &mut Detector,
+        id: i64,
+        exclusions: &[String],
+        cache: Option<&Path>,
+        online: bool,
+    ) -> Result<crate::sca::Report, String> {
+        let cancel = &self.owner.manual_cancel;
+        budget::checkpoint(cancel)?;
+        let prefs = self.owner.store.load().map_err(|e| e.to_string())?;
+        let _budget = budget::start(prefs.cpu_percent, prefs.memory_mb, Duration::from_secs(120))?;
+        let path = self
+            .owner
+            .store
+            .project_path(id)
+            .map_err(|e| e.to_string())?;
+        let scope = Scope::open(Path::new(&path))?;
+        let report = crate::sca::analyze(&scope, exclusions, cache, online, cancel)?;
+        let sbom = report.sbom()?;
+        budget::checkpoint(cancel)?;
+        detector.sbom = Some((id, sbom));
+        Ok(report)
+    }
+
     pub fn run(
         self,
         detector: &mut Detector,

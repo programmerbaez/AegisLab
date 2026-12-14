@@ -14,6 +14,20 @@ export const defaults: Preferences = {
   autoBackup: true, setupComplete: false, storage: 'local',
 };
 export interface Project { id: number; name: string; path: string }
+interface Advisory {
+  id: string; affected: string; reference: string; fixed: string | null; severity: string | null;
+}
+export interface Component {
+  ecosystem: string; name: string; version: string | null; requirement: string | null;
+  direct: boolean; license: string | null; latest: string | null; outdated: boolean;
+  checked: boolean; updatedAt: string | null; advisories: Advisory[];
+}
+export interface ScaReport {
+  packages: Component[]; partial: boolean; updatedAt: string | null; files: number; errors: number;
+}
+export const scanDependencies = (projectId: number, online: boolean, exclusions: string[]) =>
+  invoke<ScaReport>('scan_dependencies', { projectId, online, exclusions });
+export const dependencySbom = (projectId: number) => invoke<string>('dependency_sbom', { projectId });
 export interface Detection {
   languages: string[];
   technologies: { name: string; confirmed: boolean; evidence: string[] }[];

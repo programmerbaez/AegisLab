@@ -1,4 +1,28 @@
-# Estado — Fase 08 · Secretos y configuración
+# Estado — Fase 09 · Análisis de composición de software
+
+**Dependencias** permite analizar un proyecto registrado, buscar paquetes y filtrar por ecosistema, relación, avisos o actualización disponible. El inventario se obtiene de archivos, no de los binarios instalados. Una versión bloqueada o fijada es evidencia de resolución, no prueba de instalación. El SBOM CycloneDX 1.5 JSON incluye todo el inventario del último análisis, sin aplicar los filtros de pantalla.
+
+| Ecosistema | Manifiestos y bloqueos iniciales |
+| --- | --- |
+| crates.io | Cargo.toml y Cargo.lock |
+| npm | package.json, package-lock.json / npm-shrinkwrap.json v1–3, pnpm-lock.yaml 5/6/9 y yarn.lock clásico o Berry |
+| Packagist | composer.json y composer.lock |
+| PyPI | requirements.txt y variantes dev/test, pyproject.toml, poetry.lock, uv.lock y Pipfile.lock |
+| SwiftURL | Declaraciones literales HTTPS en Package.swift y pins con versión de Package.resolved |
+
+Cada directorio se resuelve por separado. Se vinculan declaraciones directas con entradas compatibles del bloqueo; las restantes se clasifican como transitivas. Sin manifiesto, con varios candidatos, bloqueos obsoletos o workspaces con bloqueo compartido, esa relación puede ser incompleta. No se reconstruye el grafo de instalación ni se evalúan marcadores de plataforma, scripts, dependencias locales o ramas Git. Los rangos sin versión inequívoca no generan avisos.
+
+**Sin datos de avisos** no equivale a **Sin coincidencias**. Una actualización disponible compara versiones del registro y no prueba vulnerabilidad ni corrección. Cada aviso indica el intervalo o versión coincidente y su referencia OSV. Solo se muestra corrección si existe un evento `fixed` aplicable. Para Python y Composer se comparan versiones numéricas; versiones explícitas de OSV también pueden coincidir literalmente. Las licencias se muestran cuando constan en el bloqueo o en metadatos de la versión. Swift no consulta un registro de versiones.
+
+La fecha global es la consulta más reciente conservada; revisa también la fecha por paquete. **Parcial** indica límites, errores, versiones no resueltas o cobertura incompleta. Se puede volver a actualizar para priorizar paquetes sin datos o antiguos. La actualización no descarga una réplica íntegra de las bases. [Arquitectura y límites](ARCHITECTURE.md) · [Privacidad](../PRIVACY.md).
+
+## Verificación de fase 09 · macOS 12.7.6 Intel
+
+- `cargo test --workspace --offline --locked`: 97 pruebas aprobadas en tres suites. Fixtures de manifiestos, bloqueos, intervalos, registros, paginación, límites HTTP, caché, exclusiones y SBOM. La prueba con lodash distingue 4.17.20 de 4.17.21 para GHSA-35jh-r3h4-6jhm.
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --locked --offline --all-targets`, `cargo build --workspace --offline --locked`, `npm run lint` y `npm run build` completados. Cargo advierte que el campo `workspace.package.authors` no se utiliza.
+- Sin consultas a servicios reales. No se verificaron la descarga interactiva desde el WebView ni Windows.
+
+## Fase 08 · Secretos y configuración
 
 En **Nueva auditoría**, Completa y Profunda incluyen `secrets`. Personalizada permite elegir por separado los archivos actuales y `gitHistory`. El primero revisa también nombres del índice Git local; el segundo examina versiones de archivos en commits locales, sin ejecutar Git, modificar el repositorio, consultar remotos ni probar credenciales.
 
@@ -6,7 +30,7 @@ Se detectan indicios de claves API, tokens, contraseñas, claves privadas, crede
 
 **Auditorías** muestra la ubicación, evidencia sin valores y recomendaciones específicas. Permite excluir por falso positivo, dato sintético o riesgo aceptado y restaurar desde «Mostrar excluidos». Las decisiones se guardan por hallazgo y auditoría. El identificador HMAC deduplica por regla y candidato dentro de cada motor, sin conservar la clave ni el candidato.
 
-Límites: texto UTF-8, hasta 512 KiB por archivo, 32 MiB por recorrido y 100 hallazgos por motor. El árbol respeta `.gitignore`; el índice y el historial aplican las exclusiones explícitas incluso cuando una ruta ya no existe. Índice SHA-1 v2/v3 y objetos sueltos; los paquetes o formatos no admitidos dejan la revisión parcial. No se inspeccionan ACL de Windows. No se implementan fases posteriores.
+Límites: texto UTF-8, hasta 512 KiB por archivo, 32 MiB por recorrido y 100 hallazgos por motor. El árbol respeta `.gitignore`; el índice y el historial aplican las exclusiones explícitas incluso cuando una ruta ya no existe. Índice SHA-1 v2/v3 y objetos sueltos; los paquetes o formatos no admitidos dejan la revisión parcial. No se inspeccionan ACL de Windows.
 
 ## Verificación de fase 08 · macOS 12.7.6 Intel
 

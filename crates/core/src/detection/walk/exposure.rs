@@ -121,6 +121,7 @@ pub(crate) fn scan_secrets(
             &HashMap::new(),
             None,
             Some(&mut pass),
+            None,
         )?;
         pass.limited |= scan.limited;
     }

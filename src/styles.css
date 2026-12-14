@@ -177,6 +177,8 @@ button.shortcut:hover { border-color: var(--accent); color: var(--accent); }
 .states .good { color: var(--green); }
 .states .good::before { opacity: 1; }
 .row { padding: 14px 18px; overflow-wrap: anywhere; }
+.package-list .row { align-items: flex-start; padding-inline: 0; line-height: 1.65; }
+.package-list h3 { color: var(--accent); font-size: 14px; }
 .project-list .row { flex-wrap: wrap; }
 .project-list .row > div { flex-basis: 190px; }
 .project-list button { padding-inline: 10px; }

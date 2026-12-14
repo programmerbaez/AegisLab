@@ -1,2 +1,6 @@
 # Privacidad
-La fase 02 no incluye telemetría ni comunicaciones externas en ejecución. El escritorio guarda la preferencia de apariencia en SQLite local. Los nombres y rutas del registro de proyectos permanecen en memoria hasta recargar o cerrar la ventana. Durante el desarrollo, npm y Cargo consultan sus registros de dependencias. No se analizan ni transmiten proyectos.
+No hay telemetría. Preferencias, rutas de proyectos e historial de auditorías se guardan en SQLite local y pueden aparecer en las copias de seguridad. El análisis SCA sin conexión no crea un cliente de red.
+
+**Actualizar datos públicos** requiere confirmación en cada ocasión. OSV recibe ecosistema y nombre del paquete (en Swift, URL de GitHub). Los registros npm, crates.io, PyPI y Packagist reciben nombres para consultar versiones y licencias. GitHub Advisory Database y NVD pueden recibir identificadores GHSA y CVE para completar la gravedad. Los servicios ven la IP del cliente. Los nombres pueden revelar dependencias privadas: usa el modo sin conexión si no tienes permiso para compartirlos. No se envían código, archivos, rutas locales, versiones instaladas ni credenciales del proyecto.
+
+La caché separada de SCA conserva resultados por huella de paquete y versión, compartidos entre proyectos locales. No es anónima: se pueden contrastar nombres conocidos con las huellas. No se incluye en las copias de la base principal. Vaciar la caché elimina estos datos y el SBOM en memoria. Los SBOM descargados contienen nombres y versiones y quedan bajo tu control.

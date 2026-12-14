@@ -15,6 +15,7 @@ import {
 } from './ipc';
 import { DetectionResults } from './DetectionResults';
 import { Audits, NewAudit } from './Audits';
+import { Dependencies } from './Dependencies';
 import { Labels, translate, type Label } from './labels';
 import { Recovery, SettingsPanel, Setup, themes, type Operation, type StorageInfo } from './Preferences';
 
@@ -35,7 +36,7 @@ const groups = [
   ]],
 ] as const;
 type Page = typeof groups[number][1][number][0] | 'Configuración';
-const available = (page: Page) => ['Inicio', 'Proyectos', 'Nueva auditoría', 'Auditorías activas', 'Código fuente', 'Configuración'].includes(page);
+const available = (page: Page) => ['Inicio', 'Proyectos', 'Nueva auditoría', 'Auditorías activas', 'Código fuente', 'Dependencias', 'Configuración'].includes(page);
 type Popup = 'Registrar proyecto' | 'Notificaciones' | '¿Reactivar las operaciones?' | Operation |
   { action: 'Editar proyecto' | '¿Quitar proyecto?' | 'Exclusiones'; project: Project };
 type Reading = 'Detectando…' | 'Detección cancelada.' | 'Exclusiones actualizadas. Vuelve a detectar para ver los resultados.' |
@@ -470,7 +471,9 @@ export default function App() {
             {running && page !== 'Proyectos' && <button className="secondary justify-self-start" onClick={() => navigate('Proyectos')}>
               <Radar />{t(cancelling ? 'Cancelando…' : 'Detectando…')} {t('Ver proyecto')}
             </button>}
-            {page === 'Inicio' ? <Dashboard open={open} navigate={navigate} projects={projects} busy={saving || running}>
+            <Dependencies active={page === 'Dependencias'} projects={projects} exclusions={exclusions} blocked={blocked}
+              busy={running || saving} language={language} navigate={navigate} />
+            {page === 'Dependencias' ? null : page === 'Inicio' ? <Dashboard open={open} navigate={navigate} projects={projects} busy={saving || running}>
               <ComponentState status={status} loading={loading} />
             </Dashboard> : page === 'Nueva auditoría' ? <NewAudit key={Number(blocked)} blocked={blocked} projects={projects} exclusions={exclusions}
               navigate={navigate} busy={running || saving} startFull={startFull}

@@ -19,6 +19,44 @@ fn fixture() -> (tempfile::TempDir, Arc<Store>, i64) {
     (tmp, store, id)
 }
 
+#[test]
+fn dependency_snapshot_obeys_project_scope_and_exclusions() {
+    let (tmp, store, project) = fixture();
+    let root = tmp.path().join("project");
+    fs::write(root.join("requirements.txt"), "requests==2.32.3\n").unwrap();
+    fs::write(
+        root.join("package.json"),
+        r#"{"dependencies":{"private":"1.0.0"}}"#,
+    )
+    .unwrap();
+    let worker = Arc::new(Orchestrator::new(store, |_| {}).unwrap());
+    let mut detector = Detector::default();
+    let cache = tmp.path().join("sca.sqlite3");
+    let report = worker
+        .begin_detection()
+        .unwrap()
+        .dependencies(
+            &mut detector,
+            project,
+            &["package.json".into()],
+            Some(&cache),
+            false,
+        )
+        .unwrap();
+    assert!(!cache.exists());
+    assert!(serde_json::to_value(report).unwrap()["partial"]
+        .as_bool()
+        .unwrap());
+    assert!(detector.dependency_sbom(project + 1).is_err());
+    let bom: serde_json::Value =
+        serde_json::from_str(&detector.dependency_sbom(project).unwrap()).unwrap();
+    assert_eq!(bom["bomFormat"], "CycloneDX");
+    assert_eq!(bom["specVersion"], "1.5");
+    assert_eq!(bom["components"].as_array().unwrap().len(), 1);
+    assert_eq!(bom["components"][0]["name"], "requests");
+    assert_eq!(bom["components"][0]["version"], "2.32.3");
+}
+
 async fn wait(store: &Store, id: &str, state: State) -> Job {
     timeout(Duration::from_secs(5), async {
         loop {

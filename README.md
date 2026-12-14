@@ -1,7 +1,9 @@
 # AegisLab
 **Security & Reliability Testing Suite** · Andrés Báez · 0.1.0
 
-Base de escritorio para auditorías locales autorizadas. Fase 07 parcial: inventario y [revisión estática de calidad](docs/SCANNER_DEVELOPMENT.md) con [alcance por directorio, aprobación y parada global](docs/SECURITY_MODEL.md). No detecta vulnerabilidades ni ejecuta código del proyecto.
+Aplicación de escritorio para auditorías locales autorizadas. Incluye inventario, [revisión estática de calidad](docs/SCANNER_DEVELOPMENT.md), secretos y [análisis de dependencias (Fase 09)](docs/PROJECT_STATUS.md). No instala ni ejecuta código del proyecto.
+
+En **Dependencias**, elige un proyecto y pulsa **Analizar sin conexión**. Para contrastar las versiones con avisos públicos, selecciona **Actualizar datos públicos** y revisa [qué datos se envían](PRIVACY.md) antes de confirmar. Puedes filtrar el inventario y descargar el SBOM completo en formato CycloneDX JSON.
 
 ## Desarrollo en macOS Monterey (Intel)
 Instala previamente Rust/Cargo, Node.js compatible (se propone Node 22), npm y las herramientas de desarrollo Xcode compatibles con Monterey. No se modifican configuraciones globales automáticamente.
