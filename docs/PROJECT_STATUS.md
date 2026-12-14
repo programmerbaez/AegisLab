@@ -1,5 +1,13 @@
 # Estado — Fase 13 · Bases de datos
 
+## Fase 14 · Fuzzing controlado (harness de pruebas)
+
+Banco Rust de pruebas reproducibles con semilla fija, generador acotado (512 casos, 256 KiB por entrada y plazo de 2 s), deduplicación/minimización de fallos y captura de panics. El corpus incorpora entrada vacía, Unicode, nulo, booleanos/tipos, extremos numéricos, JSON/XML/CSV inválidos y bytes sintéticos dañados. El único target seleccionado es el importador de contratos API en memoria, invocado desde tests; no existe selección de targets de usuario, ejecución externa, cobertura ni prueba dinámica de proyectos. La repetición se obtiene ejecutando el test con la misma semilla incorporada.
+
+**Límites explícitos:** el plazo es cooperativo entre casos (no interrumpe un parser colgado), no hay límite duro de memoria, cancelación externa, persistencia/exportación de regresiones ni medición de cobertura. Por ello este harness no satisface esos controles para ejecuciones de componentes potencialmente bloqueantes; la Fase 06 sigue bloqueando ejecución dinámica y procesos externos. No mide XML/CSV de parsers (solo son entradas malformadas del corpus).
+
+**Verificación · macOS actual:** `cargo fmt --all -- --check`, `cargo test --workspace --offline --locked` (117 pruebas), `cargo clippy --workspace --all-targets --offline --locked`, `cargo build --workspace --offline --locked`, `npm run lint`, `npm run typecheck` y `npm run build` completados. Clippy no informa problemas nuevos; se conserva el aviso previo de `workspace.package.authors`. Sin cobertura medida, Windows, pruebas gráficas ni targets externos.
+
 En **Bases de datos**, elegir un proyecto autorizado. El modo predeterminado es **Análisis estático de solo lectura**. Descargar la plantilla del motor, sustituir los ejemplos por metadatos verificados, omitir los datos opcionales desconocidos y seleccionar el JSON local. Preparar y aprobar el plan. **Informes** muestra las revisiones de bases de datos y permite descargar sus resultados en JSON por categoría: integridad, rendimiento, seguridad y recuperación.
 
 - El analizador contrasta PK, UNIQUE, nulabilidad, tipos y destinos de FK, índices duplicados y cobertura de sus prefijos. Compara versiones declaradas de esquema y migración. La clasificación de columnas y los permisos declarados permiten señalar posibles lecturas públicas de datos sensibles.

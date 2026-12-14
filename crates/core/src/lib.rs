@@ -3,6 +3,8 @@ mod audit_store;
 mod budget;
 mod database;
 mod detection;
+#[cfg(test)]
+mod fuzz;
 mod projects;
 mod quality;
 pub mod sca;
