@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { listAudits, type Job } from './ipc';
+import { compareAudits, listAudits, type AuditComparison, type Job } from './ipc';
 import { downloadReport, filterReportRows, reportJobIncomplete, reportRows, type ReportFilter, type ReportFormat } from './reportExport';
 
 const formats: ReportFormat[] = ['json', 'markdown', 'html', 'xml', 'csv', 'sarif'];
@@ -12,6 +12,10 @@ export function Reports() {
   const [query, setQuery] = useState('');
   const [anonymize, setAnonymize] = useState(true);
   const [error, setError] = useState('');
+  const [baseId, setBaseId] = useState('');
+  const [compareId, setCompareId] = useState('');
+  const [comparison, setComparison] = useState<AuditComparison | null>(null);
+  const [comparing, setComparing] = useState(false);
   useEffect(() => { let active = true; listAudits().then(value => { if (active) setJobs(value); })
     .catch(() => { if (active) setError('No se pudieron cargar los informes guardados.'); });
     return () => { active = false; }; }, []);
@@ -24,11 +28,52 @@ export function Reports() {
   const set = (key: keyof ReportFilter, value: string) => setFilter(current => ({ ...current, [key]: value || undefined }));
   const select = (label: string, key: keyof ReportFilter, values: string[]) => <label key={key}>{label}<select value={filter[key] ?? ''} onChange={e => set(key, e.target.value)}>
     <option value="">All</option>{values.map(value => <option key={value}>{value}</option>)}</select></label>;
+  const projectJobs = jobs.filter(item => item.plan.projectId === (job?.plan.projectId ?? -1));
+  const runComparison = async () => {
+    setComparing(true);
+    setError('');
+    try {
+      setComparison(await compareAudits(baseId, compareId));
+    } catch {
+      setComparison(null);
+      setError('No se pudo comparar. Elige dos auditorías del mismo proyecto.');
+    } finally {
+      setComparing(false);
+    }
+  };
   return <><h1>Informes de seguridad</h1>
     <p className="notice">Informes basados exclusivamente en resultados guardados. Por defecto se anonimizan nombres, rutas e identificadores y se redactan secretos detectables. Datos ausentes se indican como no disponibles.</p>
     {error && <p role="alert" className="error">{error}</p>}
     {!jobs.length ? <section className="empty panel"><h2>{error ? 'Estado de los informes no disponible.' : 'No hay informes guardados.'}</h2><p>La ausencia de informes no indica una auditoría limpia.</p></section> :
       <section className="panel preferences">
+        {projectJobs.length > 1 && <section className="panel">
+          <h2>Compare audit history</h2>
+          <p>Pairwise comparison uses stored results only. Line shifts are ignored; reappearance needs at least three runs.</p>
+          <div className="flex flex-wrap gap-3">
+            <label>Baseline<select value={baseId} onChange={event => setBaseId(event.target.value)}>
+              <option value="">Select baseline</option>{projectJobs.map(item => <option key={item.id} value={item.id}>{item.state} · {item.id.slice(0, 8)}</option>)}
+            </select></label>
+            <label>Compared audit<select value={compareId} onChange={event => setCompareId(event.target.value)}>
+              <option value="">Select audit</option>{projectJobs.map(item => <option key={item.id} value={item.id}>{item.state} · {item.id.slice(0, 8)}</option>)}
+            </select></label>
+            <button className="secondary" disabled={comparing || !baseId || !compareId || baseId === compareId}
+              onClick={() => void runComparison()}>{comparing ? 'Comparing…' : 'Compare'}</button>
+          </div>
+          {comparison && <>
+            <p role="status">{comparison.added.length} new · {comparison.resolved.length} resolved · {comparison.severityChanges.length} severity changes · {comparison.confidenceChanges.length} confidence changes</p>
+            {comparison.coverage.some(item => item.incomplete) && <p className="error">INCOMPLETE: missing or unsuccessful engine results prevent reliable resolution claims.</p>}
+            <div className="grid gap-2">{[
+              ...comparison.added.map(item => ({ label: 'New', item })),
+              ...comparison.resolved.map(item => ({ label: 'Resolved', item })),
+            ].map(({ label, item }, index) => <article className="notice" key={`${label}-${item.engine}-${item.ruleId}-${index}`}>
+              <strong>{label} · {item.engine} · {item.ruleId}</strong>
+              <p>{item.description} · {item.path} · {item.cwe ?? 'CWE unavailable'}</p>
+            </article>)}</div>
+            {!!comparison.severityChanges.length && <p>Severity updates: {comparison.severityChanges.map(item => `${item.ruleId}: ${item.before} → ${item.after}`).join('; ')}</p>}
+            {!!comparison.confidenceChanges.length && <p>Confidence updates: {comparison.confidenceChanges.map(item => `${item.ruleId}: ${item.before} → ${item.after}`).join('; ')}</p>}
+            <p>Reappeared classification is unavailable with only a pairwise comparison.</p>
+          </>}
+        </section>}
         <label><input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} />Show/export all jobs ({jobs.length})</label>
         <label>Audit<select value={job?.id ?? ''} onChange={event => setSelected(event.target.value)}>{jobs.map(item => <option key={item.id} value={item.id}>{item.plan.project} · {item.state} · {item.id.slice(0, 8)}</option>)}</select></label>
         <label>Search findings<input value={query} onChange={e => setQuery(e.target.value)} placeholder="Description, evidence, file…" /></label>

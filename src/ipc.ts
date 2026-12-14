@@ -152,6 +152,23 @@ export const planDatabase = (projectId: number, raw: string | null, lab: boolean
   invoke<Plan>('plan_database', { projectId, raw, lab });
 export const approveAudit = (planId: string) => invoke<string>('approve_audit', { planId });
 export const listAudits = () => invoke<Job[]>('list_audits');
+export interface AuditComparison {
+  added: FindingChange[];
+  resolved: FindingChange[];
+  severityChanges: ValueChange[];
+  confidenceChanges: ValueChange[];
+  coverage: EngineCoverage[];
+  resultChanged: boolean;
+  reappearedAvailable: boolean;
+}
+export interface FindingChange {
+  engine: string; ruleId: string; path: string; cwe: string | null; description: string;
+  before: Finding | null; after: Finding | null;
+}
+export interface ValueChange { engine: string; ruleId: string; before: string; after: string }
+export interface EngineCoverage { engine: string; before: State | null; after: State | null; incomplete: boolean }
+export const compareAudits = (beforeId: string, afterId: string) =>
+  invoke<AuditComparison>('compare_audits', { beforeId, afterId });
 export const reviewFinding = (jobId: string, engine: string, id: string, review: Required<Finding>['review']) =>
   invoke<Job>('review_finding', { jobId, engine, id, review });
 export const cancelAudit = (id: string) => invoke<void>('cancel_audit', { id });

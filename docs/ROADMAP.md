@@ -18,6 +18,6 @@
 17. Integraciones (parcial: evaluación y catálogo; gestores de componentes y adaptadores pendientes de aislamiento nativo verificado en Fase 06)
 18. IA opcional — plantilla local basada en hallazgos con vista previa, consentimiento y sanitización; adaptadores/proveedores y credenciales pendientes de contratos verificados y almacenamiento nativo seguro.
 19. Informes (parcial: formatos JSON/Markdown/HTML/XML/CSV/SARIF, filtros y exportación local; puntuaciones, gráficas, historial y PDF directo pendientes; [alcance actual](REPORTS.md))
-20. Regresiones y CI/CD
+20. Regresiones y CI/CD (parcial: comparación pairwise de hallazgos y checks multiplataforma; Git local, CLI, incrementales, gates y tendencias históricas pendientes; [estado](PROJECT_STATUS.md#fase-20--comparación-de-auditorías-y-ci-parcial))
 21. Autoauditoría
 22. Distribución

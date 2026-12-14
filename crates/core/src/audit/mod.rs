@@ -3,6 +3,7 @@ mod api;
 mod auth;
 mod database;
 pub use api::{import_api_contract, ApiCase, ApiConfig, Endpoint, Field};
+pub mod regression;
 mod scheduler;
 mod web;
 pub use crate::quality::{Finding, Review};

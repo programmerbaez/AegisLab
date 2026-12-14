@@ -476,6 +476,26 @@ async fn list_audits(
 }
 
 #[tauri::command]
+async fn compare_audits(
+    before_id: String,
+    after_id: String,
+    store: State<'_, Database>,
+    audits: State<'_, Audits>,
+) -> Result<aegis_core::audit::regression::Comparison, String> {
+    audits.get()?;
+    let jobs = store.get()?.list_audits().map_err(|e| e.to_string())?;
+    let before = jobs
+        .iter()
+        .find(|job| job.id == before_id)
+        .ok_or("No se encontró la auditoría base")?;
+    let after = jobs
+        .iter()
+        .find(|job| job.id == after_id)
+        .ok_or("No se encontró la auditoría comparada")?;
+    aegis_core::audit::regression::compare(before, after).map_err(str::to_owned)
+}
+
+#[tauri::command]
 async fn backup(store: State<'_, Database>, locations: State<'_, Locations>) -> Result<(), String> {
     let store = store.get()?;
     let prefs = store.load().map_err(|e| e.to_string())?;
@@ -576,7 +596,7 @@ fn main() {
             detect_project, cancel_detection, backup, clear_cache,
             scan_dependencies, dependency_sbom,
             security_stopped, stop_all, resume_operations,
-            import_api_contract, plan_audit, plan_database, approve_audit, cancel_audit, list_audits, review_finding,
+            import_api_contract, plan_audit, plan_database, approve_audit, cancel_audit, list_audits, compare_audits, review_finding,
             performance_start, performance_stop, performance_snapshot, performance_history
         ])
         .build(tauri::generate_context!());

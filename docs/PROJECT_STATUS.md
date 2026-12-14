@@ -1,4 +1,16 @@
-# Estado — Fase 19 · Informes (parcial)
+# Estado — Fase 20 · Regresiones y CI/CD (parcial)
+
+## Fase 20 · Comparación de auditorías y CI (parcial)
+
+La comparación pairwise disponible desde Informes exige dos auditorías del mismo proyecto. El núcleo compara hallazgos por motor, ID de regla, ruta normalizada (sin línea) y CWE o descripción normalizada; informa hallazgos nuevos/resueltos y cambios de severidad/confianza, además de cobertura de motores. Una ausencia solo se declara resuelta si el motor estaba planificado y terminó sin error en la auditoría posterior. Una comparación de dos ejecuciones no afirma reaparición; rule/path shifts pueden alterar identidad. No se registran todavía versiones de reglas/configuración/bases ni se comparan rendimiento, estabilidad o inventarios de dependencias como series históricas.
+
+GitHub Actions en macOS y Windows ejecuta formato, Clippy, pruebas, comprobaciones Rust, lint, TypeScript, build web y validación de dependencias. Solo publica como artefacto inspeccionable el frontend estático `dist/`; no crea paquetes nativos, versiones ni releases. No ejecuta auditorías dinámicas contra proyectos ni publica datos privados. CLI, integración Git local visible/diffs, auditorías incrementales, políticas de release/gates configurables, métricas/gráficas históricas y reaparición de tres o más ejecuciones siguen pendientes. La persistencia actual conserva un historial acotado.
+
+**Verificación local:** suite workspace antes del caso adicional: `cargo test --workspace --locked --offline` (130 aprobadas); `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets --locked --offline` (sin errores; aviso previo `workspace.package.authors`); `cargo check --workspace --locked --offline` (sin errores); `npm run lint`, `npm run typecheck`, `npm run build` y `git diff --check` correctos. Tras añadir cobertura del motor ausente: `cargo test -p aegis-core regression --locked --offline` (8 aprobadas, 118 filtradas) y `git diff --check` correctos. Vite advierte chunk minificado >500 kB (747.53 kB). Las pruebas Windows solo se ejecutan en Actions, no localmente; no se probó en Monterey.
+
+---
+
+# Histórico — Fase 19 · Informes (parcial)
 
 ## Fase 19 · Informes (parcial)
 
