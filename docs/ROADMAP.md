@@ -17,7 +17,7 @@
 16. Escritorio (parcial: heurísticas estáticas sobre raíces locales registradas; sin análisis de binarios ni firma nativa)
 17. Integraciones (parcial: evaluación y catálogo; gestores de componentes y adaptadores pendientes de aislamiento nativo verificado en Fase 06)
 18. IA opcional — plantilla local basada en hallazgos con vista previa, consentimiento y sanitización; adaptadores/proveedores y credenciales pendientes de contratos verificados y almacenamiento nativo seguro.
-19. Informes
+19. Informes (parcial: formatos JSON/Markdown/HTML/XML/CSV/SARIF, filtros y exportación local; puntuaciones, gráficas, historial y PDF directo pendientes; [alcance actual](REPORTS.md))
 20. Regresiones y CI/CD
 21. Autoauditoría
 22. Distribución

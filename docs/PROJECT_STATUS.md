@@ -1,4 +1,12 @@
-# Estado — Fase 17 · Integraciones externas (diseño y evaluación)
+# Estado — Fase 19 · Informes (parcial)
+
+## Fase 19 · Informes (parcial)
+
+La pantalla Informes consume trabajos guardados y permite seleccionar un trabajo o todos, filtrar/buscar hallazgos y exportar JSON, Markdown, HTML, XML, CSV y SARIF; también dispone de exportación JSON por categoría. Deduplica dentro de cada trabajo usando severidad, ubicación, descripción, tecnología y CWE normalizados, conservando motores e IDs contribuyentes. La anonimización/redacción es predeterminada y configurable. HTML ofrece impresión local del navegador como PDF.
+
+Estados no completados y errores explícitos se marcan para revisión; también se marca incompleto cualquier motor planificado sin resultado completado. Métricas positivas ni campos `findings` opcionales omitidos se interpretan por sí solos como fallo. La deduplicación solo ocurre dentro del mismo trabajo y conserva separados los hallazgos con diferencias en revisión, evidencia, causa o recomendación. Los exports declaran metodología y limitaciones y no inventan CVE, CVSS, fechas ni scores. Pendientes: historial de estados, indicadores y puntuaciones, gráficas, timestamps/versionado de esquema, formato PDF directo, pruebas frontend específicas y exportación por categoría en formatos distintos de JSON. La búsqueda de texto afecta vista y export; no hay suites automáticas para esta característica.
+
+**Verificación · macOS actual:** `npm run lint` (ESLint sin errores), `npm run typecheck`, `npm run build` y `git diff --check` completados. Vite advierte que el bundle minificado supera 500 kB (745.04 kB). Sin pruebas frontend automatizadas, exportaciones interactivas, validación gráfica ni pruebas en Monterey/Windows.
 
 ## Fase 18 · Asistente IA local (plantillas únicamente)
 

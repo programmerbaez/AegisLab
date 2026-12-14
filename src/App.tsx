@@ -22,6 +22,7 @@ import { Dependencies } from './Dependencies';
 import { Assistant } from './Assistant';
 import { Labels, translate, type Label } from './labels';
 import { Recovery, SettingsPanel, Setup, themes, type Operation, type StorageInfo } from './Preferences';
+import { Reports } from './Reports';
 
 const desktop = isTauri();
 const groups = [
@@ -484,7 +485,8 @@ export default function App() {
               navigate={navigate} busy={running || saving} startFull={startFull}
               edit={(project, source) => open({ action: 'Exclusiones', project }, source)} />
             : page === 'API y comunicaciones' ? <ApiLab key={Number(blocked)} blocked={blocked} projects={projects} navigate={navigate} />
-            : page === 'Bases de datos' || page === 'Informes' ? <DatabaseLab key={`${page}-${blocked}`} reports={page === 'Informes'}
+            : page === 'Informes' ? <Reports />
+            : page === 'Bases de datos' ? <DatabaseLab key={`${page}-${blocked}`} reports={false}
               blocked={blocked} projects={projects} navigate={navigate} />
             : page === 'Rendimiento' ? <PerformanceLab appVersion={status?.version ?? '—'} />
             : page === 'Auditorías activas' || page === 'Código fuente' ? <>
