@@ -85,6 +85,132 @@ fn run(test: impl std::future::Future<Output = ()>) {
 }
 
 #[test]
+fn database_rejects_sql_rows_bad_references_and_implicit_lab() {
+    let table = serde_json::json!({
+        "columns":[{"type":"integer","nullable":false}],
+        "primaryKey":[0],"unique":[],"indexes":[],"foreignKeys":[]
+    });
+    let doc = serde_json::json!({"engine":"sqlite","tables":[table]});
+    let accepted =
+        |value: &serde_json::Value| DatabasePlan::parse(Some(&value.to_string()), false).is_ok();
+    assert!(accepted(&doc));
+    assert!(DatabasePlan::parse(None, false).is_err());
+    assert!(DatabasePlan::parse(Some(&doc.to_string()), true).is_err());
+    assert!(DatabasePlan::parse(Some(&" ".repeat(131073)), false).is_err());
+    for key in ["sql", "rows", "path", "credentials", "name"] {
+        let mut bad = doc.clone();
+        bad["tables"][0][key] = "private".into();
+        assert!(!accepted(&bad));
+    }
+    let mut bad = doc.clone();
+    bad["tables"][0]["foreignKeys"] =
+        serde_json::json!([{"columns":[0],"target":1,"references":[0]}]);
+    assert!(!accepted(&bad));
+    for key in [serde_json::json!([0, 0]), serde_json::json!([1])] {
+        let mut bad = doc.clone();
+        bad["tables"][0]["primaryKey"] = key;
+        assert!(!accepted(&bad));
+    }
+    let mut bad = doc;
+    bad["tables"] = serde_json::Value::Array(vec![table; 33]);
+    assert!(!accepted(&bad));
+}
+
+#[test]
+fn database_metadata_runs_only_after_approval_and_never_persists_the_input() {
+    run(async {
+        let (tmp, store, project) = fixture();
+        let worker = Arc::new(Orchestrator::new(store.clone(), |_| {}).unwrap());
+        assert!(worker
+            .plan(project, Profile::Custom, vec![], vec!["database".into()])
+            .is_err());
+        assert!(worker
+            .plan(project, Profile::Full, vec![], vec![])
+            .unwrap()
+            .engines
+            .iter()
+            .any(|e| e.id == "database" && e.skip.is_some()));
+        let mut doc = serde_json::json!({
+            "engine":"sqlite","foreignKeysEnabled":true,"atomicWrites":true,"durable":true,
+            "backup":true,"restoreTested":true,"integrityOk":true,
+            "migrationVersion":2,"schemaVersion":2,"fullScans":0,"lockWaits":0,
+            "tables":[
+                {"columns":[{"type":"integer","nullable":false,"sensitive":false}],
+                 "primaryKey":[0],"indexes":[],"unique":[],"foreignKeys":[]},
+                {"columns":[{"type":"integer","nullable":false,"sensitive":true,"publicRead":false}],
+                 "primaryKey":[0],"indexes":[],"unique":[],
+                 "foreignKeys":[{"columns":[0],"target":0,"references":[0]}]}
+            ]
+        });
+        let execute = |plan: Plan, state| {
+            assert_eq!(plan.concurrency, 1);
+            let db = store.clone();
+            let id = worker.approve(&plan.id).unwrap();
+            assert!(worker.approve(&plan.id).is_err());
+            async move {
+                let job = wait(&db, &id, state).await;
+                let output = serde_json::to_string(&job).unwrap();
+                assert!(!output.contains("publicRead") && !output.contains("foreignKeysEnabled"));
+                let result = job
+                    .results
+                    .into_iter()
+                    .find(|r| r.engine == "database")
+                    .unwrap();
+                assert!(!result.database_checks.is_empty());
+                result
+            }
+        };
+        let plan = |d: &serde_json::Value| {
+            worker
+                .plan_database(project, Some(&d.to_string()), false)
+                .unwrap()
+        };
+        let clean = plan(&doc);
+        assert!(store.list_audits().unwrap().is_empty());
+        assert_eq!(execute(clean, State::Completed).await.metrics["failed"], 0);
+        doc["schemaVersion"] = 1.into();
+        doc["tables"][1]["primaryKey"] = serde_json::json!([]);
+        doc["tables"][1]["columns"][0] = serde_json::json!({"type":"text","nullable":true,"required":true,"sensitive":true,"publicRead":true});
+        doc["fullScans"] = 3.into();
+        doc["superuser"] = true.into();
+        doc["tls"] = false.into();
+        doc["strictMode"] = false.into();
+        doc["backup"] = serde_json::Value::Null;
+        for dialect in ["postgresql", "mysql"] {
+            doc["engine"] = dialect.into();
+            let result = execute(plan(&doc), State::Partial).await;
+            assert_eq!(result.metrics["blocked"], 1);
+            let failed = |category: &str, name: &str| {
+                result.database_checks.iter().any(|c| {
+                    c.category == category
+                        && c.name.contains(name)
+                        && c.status == CheckStatus::Failed
+                        && !c.recommendation.is_empty()
+                })
+            };
+            assert!(
+                failed("Integridad", "Migraciones") && failed("Integridad", "tipos y unicidad")
+            );
+            assert!(failed("Integridad", "obligatorios") && failed("Seguridad", "públicas: [0]"));
+            assert!(failed("Seguridad", "administrativos") && failed("Seguridad", "cifrado"));
+            assert!(
+                failed("Rendimiento", "Recorridos") && failed("Rendimiento", "índice de origen")
+            );
+            assert_eq!(failed("Integridad", "Modo estricto"), dialect == "mysql");
+        }
+        let lab = worker.plan_database(project, None, true).unwrap();
+        let state = if cfg!(target_os = "macos") {
+            State::Completed
+        } else {
+            State::Partial
+        };
+        let result = execute(lab, state).await;
+        assert_eq!(result.metrics["failed"], 0);
+        assert_eq!(fs::read_dir(tmp.path().join("project")).unwrap().count(), 2);
+    });
+}
+
+#[test]
 fn api_lab_freezes_contracts_and_replays_one_case_without_project_writes() {
     run(async {
         let (tmp, store, project) = fixture();
@@ -748,6 +874,7 @@ fn recovery_keeps_completed_engines_without_restarting() {
         progress: 50,
         elapsed_ms: 12,
         results: vec![Outcome {
+            database_checks: vec![],
             cases: vec![],
             matrix: vec![],
             checks: vec![],

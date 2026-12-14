@@ -1,11 +1,13 @@
 //! Planes aprobados y motores locales. No depende de Tauri.
 mod api;
 mod auth;
+mod database;
 pub use api::{import_api_contract, ApiCase, ApiConfig, Endpoint, Field};
 mod scheduler;
 mod web;
 pub use crate::quality::{Finding, Review};
 pub use auth::{AuthConfig, Decision};
+pub use database::{DatabasePlan, DbCheck};
 pub use scheduler::{ManualRead, Orchestrator};
 pub use web::{CheckStatus, WebCheck};
 #[cfg(test)]
@@ -69,6 +71,8 @@ pub struct Engine {
 #[serde(rename_all = "camelCase")]
 pub struct Plan {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub database: Option<DatabasePlan>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api: Option<ApiConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth: Option<AuthConfig>,
@@ -96,6 +100,8 @@ pub struct Job {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Outcome {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub database_checks: Vec<DbCheck>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cases: Vec<ApiCase>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -141,6 +147,7 @@ impl Context<'_> {
 
 #[derive(Default)]
 pub struct Report {
+    pub database_checks: Vec<DbCheck>,
     pub cases: Vec<ApiCase>,
     pub matrix: Vec<Decision>,
     pub checks: Vec<WebCheck>,

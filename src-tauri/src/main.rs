@@ -272,6 +272,16 @@ fn import_api_contract(raw: String) -> Result<Vec<aegis_core::audit::Endpoint>, 
 }
 
 #[tauri::command]
+async fn plan_database(
+    project_id: i64,
+    raw: Option<String>,
+    lab: bool,
+    audits: State<'_, Audits>,
+) -> Result<Plan, String> {
+    audits.get()?.plan_database(project_id, raw.as_deref(), lab)
+}
+
+#[tauri::command]
 async fn plan_audit(
     project_id: i64,
     profile: Profile,
@@ -424,7 +434,7 @@ fn main() {
             detect_project, cancel_detection, backup, clear_cache,
             scan_dependencies, dependency_sbom,
             security_stopped, stop_all, resume_operations,
-            import_api_contract, plan_audit, approve_audit, cancel_audit, list_audits, review_finding
+            import_api_contract, plan_audit, plan_database, approve_audit, cancel_audit, list_audits, review_finding
         ])
         .build(tauri::generate_context!());
     match result {

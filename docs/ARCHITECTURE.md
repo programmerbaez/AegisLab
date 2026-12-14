@@ -3,6 +3,10 @@
 
 Flujo: React → invoke tipado → comandos Rust → Store → SQLite. El Store serializa acceso mediante Mutex; la configuración utiliza un único registro y migraciones transaccionales. La base se crea en el directorio de datos de la aplicación. El núcleo solo lee proyectos locales autorizados. La red es opcional y está limitada a consultas públicas de SCA.
 
+## Auditoría de bases de datos · Fase 13
+
+`DatabaseLab.tsx` prepara mediante `plan_database` un plan exclusivo de `database`. El orquestador rechaza su selección genérica. `audit/database.rs` valida el formato cerrado antes de encolar y conserva el esquema inmutable en memoria, excluido de la serialización. Los adaptadores `Sqlite`, `Postgres` y `Mysql` aplican reglas específicas sobre metadatos. Solo el modo explícito sin JSON accede a `audit/database/sqlite.rs`, que genera su propia base de prueba. `Outcome.databaseChecks` alimenta el historial y la exportación de Informes sin migrar auditorías anteriores.
+
 ## Contratos de API · Fase 12
 
 `ApiLab.tsx` envía el JSON seleccionado a `import_api_contract`. `audit/api/import.rs` lo reduce a rutas, métodos y esquemas de respuesta. El orquestador valida `Plan.api` también para entradas manuales y regresiones reimportadas. `apiLab` solo se admite en un plan personalizado exclusivo. `audit/api.rs` selecciona los casos por índice de ruta y clave de control antes de ejecutarlos. `api/server.rs` mantiene el estado solo durante un caso. `Outcome.cases` conserva esperado, observado y estado. Los campos nuevos son opcionales en el historial previo.

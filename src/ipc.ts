@@ -89,6 +89,7 @@ export interface Plan {
   exclusions: string[]; engines: Engine[]; concurrency: number;
   auth?: AuthConfig;
   api?: ApiConfig;
+  database?: { engine: 'sqlite' | 'postgresql' | 'mysql'; lab: boolean; tables: number };
 }
 type State = 'queued' | 'running' | 'cancelling' | 'cancelled' | 'completed' | 'partial' |
   'failed' | 'timedOut' | 'skipped' | 'interrupted';
@@ -101,6 +102,9 @@ export interface Finding {
 export interface Outcome {
   engine: string; state: State; passed: number; metrics: Record<string, number>;
   error: string | null; elapsedMs: number; findings?: Finding[];
+  databaseChecks?: {
+    category: string; name: string; status: 'passed' | 'failed' | 'blocked'; evidence: string; recommendation: string;
+  }[];
   matrix?: { user: number; role: string; target: string; action: string; expected: boolean; observed: boolean }[];
   cases?: {
     id: string; path: string; method: string; category: string; name: string; expected: string; observed: string;
@@ -116,6 +120,8 @@ export interface Job {
 }
 export const planAudit = (projectId: number, profile: Profile, exclusions: string[], engines: string[], auth?: AuthConfig, api?: ApiConfig) =>
   invoke<Plan>('plan_audit', { projectId, profile, exclusions, engines, auth, api });
+export const planDatabase = (projectId: number, raw: string | null, lab: boolean) =>
+  invoke<Plan>('plan_database', { projectId, raw, lab });
 export const approveAudit = (planId: string) => invoke<string>('approve_audit', { planId });
 export const listAudits = () => invoke<Job[]>('list_audits');
 export const reviewFinding = (jobId: string, engine: string, id: string, review: Required<Finding>['review']) =>

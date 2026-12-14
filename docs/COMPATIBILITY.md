@@ -1,4 +1,6 @@
 # Compatibilidad
+Fase 13: se reutilizan `rusqlite` con `backup` y SQLite integrado, `tempfile` y `libc`, sin dependencias o permisos adicionales. El laboratorio en disco requiere aislamiento verificado en macOS; Windows queda limitado al modo de metadatos hasta validar permisos privados. PostgreSQL y MySQL no requieren clientes ni servidores instalados.
+
 Fase 12: importación JSON con `serde_json` y servidor sintético en memoria. Sin dependencias, permisos ni migraciones adicionales. Exportación mediante descarga Blob del WebView; pendiente de comprobación interactiva y validación en Windows.
 
 Fase 11: `base64` 0.22.1, ya en Cargo.lock, se declara directamente para Base64url sin relleno de JWT. Rust multiplataforma, licencia MIT o Apache-2.0; se reutiliza `ring` para HMAC. Sin servicios, permisos ni bibliotecas del sistema adicionales. Windows sin validación nativa.

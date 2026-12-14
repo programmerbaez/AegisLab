@@ -1,4 +1,16 @@
-# Estado — Fase 12 · Contratos y regresiones de API en memoria
+# Estado — Fase 13 · Bases de datos
+
+En **Bases de datos**, elegir un proyecto autorizado. El modo predeterminado es **Análisis estático de solo lectura**. Descargar la plantilla del motor, sustituir los ejemplos por metadatos verificados, omitir los datos opcionales desconocidos y seleccionar el JSON local. Preparar y aprobar el plan. **Informes** muestra las revisiones de bases de datos y permite descargar sus resultados en JSON por categoría: integridad, rendimiento, seguridad y recuperación.
+
+- El analizador contrasta PK, UNIQUE, nulabilidad, tipos y destinos de FK, índices duplicados y cobertura de sus prefijos. Compara versiones declaradas de esquema y migración. La clasificación de columnas y los permisos declarados permiten señalar posibles lecturas públicas de datos sensibles.
+- SQLite, PostgreSQL y MySQL tienen adaptadores de metadatos, no conexiones a servidores. Los indicadores de transacciones, durabilidad, controles de integridad, privilegios, cifrado, recorridos completos, esperas, copias y restauraciones son **declaraciones del JSON**. No demuestran el estado de un sistema real. La ausencia de evidencia bloquea el control correspondiente. Una señal de rendimiento no se clasifica como vulnerabilidad.
+- **Laboratorio SQLite**, opcional y con aprobación independiente: seis comprobaciones en copias sintéticas desechables. Verifica respaldo y restauración con páginas pendientes en WAL, reversión de transacción, contención, detección de cabecera dañada, rechazo de una FK inválida y uso del índice en el plan de consulta.
+
+Límites: JSON de 128 KiB, 32 tablas y hasta 32 elementos por lista, 3 s por motor, ejecución en serie y parada global. No se abre la base del proyecto, no se importan sentencias ni se corrigen datos originales. Sin verificación del temporal privado se bloquea el laboratorio, incluido Windows. [Formato y límites de la evidencia](DATABASE.md#metadatos-de-auditoría--fase-13).
+
+**Verificación · macOS 12.7.6 Intel:** 115 pruebas de Rust aprobadas, incluidas las seis comprobaciones del laboratorio SQLite, el bloqueo de temporales dentro del proyecto, el rechazo de entradas no válidas y el flujo de aprobación, análisis y persistencia para los tres motores. Formato, Clippy, compilación Rust, ESLint, TypeScript y Vite correctos salvo el aviso previo de `authors`. Sin pruebas nativas en Windows, descarga interactiva del informe ni conexión a bases reales.
+
+## Fase 12 · Contratos y regresiones de API en memoria
 
 En **API y comunicaciones**, elige un proyecto autorizado, importa un JSON o define rutas manuales. Selecciona el servidor sintético correcto o incorrecto, prepara el plan y aprueba la simulación. El historial agrupa casos por ruta, método y categoría. **Preparar repetición** crea un nuevo plan de un solo caso. **Exportar casos JSON** guarda la configuración para volver a importarla, no las respuestas ni el documento original.
 

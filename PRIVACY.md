@@ -1,4 +1,6 @@
 # Privacidad
+En **Bases de datos**, el JSON de metadatos se valida localmente y no se guarda en el historial. Se conservan el modo, motor, número de tablas y resultados, que pueden revelar relaciones entre tablas, restricciones y configuraciones mediante posiciones numéricas. El informe JSON omite el nombre y la ruta del proyecto. El laboratorio solo utiliza datos sintéticos.
+
 En **API y comunicaciones**, los documentos se procesan localmente. El historial y las exportaciones incluyen rutas, métodos, nombres de campos y restricciones. Usa identificadores ficticios: una ruta o un nombre pueden revelar datos privados. No se guarda el documento original ni se envía a un servidor.
 
 No hay telemetría. Preferencias, rutas de proyectos e historial de auditorías se guardan en SQLite local y pueden aparecer en las copias de seguridad. El análisis SCA sin conexión no crea un cliente de red.

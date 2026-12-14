@@ -1,5 +1,16 @@
 # Almacenamiento local
 
+## Metadatos de auditoría · Fase 13
+
+La base interna de AegisLab no es un objetivo de auditoría. Las plantillas de **Bases de datos** describen un esquema ajeno sin filas, nombres ni conexión. No uses copias de archivos `.db`, WAL, volcados SQL ni credenciales como entrada. El JSON es un formato propio; no se infieren metadatos de registros privados.
+
+- `engine`: `sqlite`, `postgresql` o `mysql`. `tables`: de 1 a 32 tablas. Las referencias de tablas y columnas empiezan en cero y conservan el orden de la plantilla. Por ejemplo, `T1` es la segunda tabla.
+- Cada tabla contiene `columns`, `primaryKey`, `unique`, `indexes` y `foreignKeys`. Una clave es una lista ordenada de posiciones de columnas sin repeticiones; `primaryKey: []` indica ausencia de PK. `unique` e `indexes` son listas de claves. Una FK `{"columns":[1],"target":0,"references":[0]}` relaciona la segunda columna local con la primera de T0. Se rechazan posiciones inexistentes y claves con longitudes incompatibles.
+- Cada columna declara `type` (`integer`, `real`, `text`, `blob`, `boolean` o `date`) y `nullable`. `required` es la obligatoriedad esperada por el modelo. `sensitive` y `publicRead` indican clasificación y acceso efectivo. Estos tres indicadores son opcionales.
+- En la raíz, `schemaVersion` y `migrationVersion` son la versión observada y la esperada. `fullScans` y `lockWaits` son contadores en una misma ventana. Los cuatro son enteros no negativos de 32 bits. Los indicadores booleanos `foreignKeysEnabled`, `atomicWrites`, `durable`, `integrityOk`, `backup` y `restoreTested` describen la aplicación de restricciones, atomicidad, durabilidad, último control físico, respaldo consistente y restauración ensayada. PostgreSQL y MySQL añaden `superuser` y `tls`; MySQL también `strictMode`. Omite un indicador desconocido en lugar de copiar el valor de ejemplo.
+
+Los informes muestran observaciones y recomendaciones, no consultan ni reparan bases. La revisión estructural no encuentra filas huérfanas, no ejecuta migraciones ni reproduce la carga de producción. Los resultados del laboratorio corresponden exclusivamente a la base sintética.
+
 ## Ubicaciones
 
 Tauri resuelve las rutas con el identificador `com.programmerbaez.aegislab` (ID). No se aceptan rutas de escritura desde el frontend.

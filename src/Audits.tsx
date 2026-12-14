@@ -21,14 +21,14 @@ const metrics: Record<string, Label> = {
   files: 'Archivos incluidos', relevantFiles: 'Archivos relevantes', bytes: 'Bytes incluidos',
   languages: 'Lenguajes', skipped: 'Incidencias u omisiones',
   reused: 'Archivos desde caché', findings: 'Observaciones',
-  requests: 'Solicitudes simuladas', matched: 'Coincidencias sintéticas', failed: 'Fallidas', blocked: 'Bloqueadas',
+  requests: 'Solicitudes simuladas', matched: 'Coincidencias sintéticas', passed: 'Superadas', failed: 'Fallidas', blocked: 'Bloqueadas',
 };
 const checkStates = { passed: 'Superada', failed: 'Fallida', blocked: 'Bloqueada' } as const;
 const engineNames: Record<string, Label> = {
   inventory: 'Inventario del proyecto', quality: 'Calidad y mantenibilidad',
   secrets: 'Secretos en archivos', gitHistory: 'Secretos en el historial de Git',
   webLab: 'Regresión web sintética', authLab: 'Simulación de permisos y sesiones',
-  apiLab: 'Simulación de API',
+  apiLab: 'Simulación de API', database: 'Bases de datos',
 };
 const scope = 'Inventario, calidad y búsqueda de secretos en modo de lectura. No se ejecuta código ni se validan credenciales.';
 const profileScope = 'Rápida solo incluye inventario. Completa y Profunda añaden calidad y búsqueda de secretos. El historial de Git solo se revisa si lo seleccionas en Personalizada.';
@@ -59,13 +59,14 @@ function PlanDetails({ plan, preview = false }: { plan: Plan; preview?: boolean 
         <div className="evidence">{plan.exclusions.join('\n')}</div>
       </> : <p>{t('Por privacidad, no se guardan los patrones de exclusión de la sesión.')}</p>}
     </div>
-    {plan.engines.some(engine => engine.id === 'inventory' && !engine.skip) &&
+    {!plan.database && plan.engines.some(engine => engine.id === 'inventory' && !engine.skip) &&
       <p>{t('El detector respeta .gitignore y aplica exclusiones automáticas. Recorre hasta 32 niveles, 50 000 entradas y 5 000 carpetas. Lee hasta 512 KiB por archivo y 32 MiB en total.')}</p>}
-    {plan.engines.map(engine => <div key={engine.id} className="notice">
+    {plan.engines.filter(engine => !plan.database || engine.id === 'database').map(engine => <div key={engine.id} className="notice">
       <strong>{terms.get(engine.id) ?? engine.id} v{engine.version} · {engine.skip ? t(skips[engine.skip]) : t('Incluido')}</strong>
       <p>CPU {engine.cpuPercent}% · {engine.memoryMb} MiB · {t('Tiempo máximo')}: {engine.timeoutMs} ms</p>
       <p>{t('Riesgo')}: {engine.risk === 'readOnly' ? t('Solo lectura') : engine.risk}
-        {' · '}{engine.id === 'authLab' ? t(authScope) : engine.id === 'webLab' ? t(webScope) : engine.id === 'quality' ? t(qualityScope)
+        {' · '}{engine.id === 'database' && plan.database ? t(plan.database.lab ? 'Laboratorio SQLite' : 'Análisis estático de solo lectura')
+          : engine.id === 'authLab' ? t(authScope) : engine.id === 'webLab' ? t(webScope) : engine.id === 'quality' ? t(qualityScope)
           : `${t('Tecnologías')}: ${engine.technologies.includes('*') ? t('Todas') : engine.technologies.join(', ') || t('Todas')}`}</p>
       {engine.id === 'quality' && !engine.skip && <p>{t(qualityLimits)}</p>}
       {engine.id === 'webLab' && !engine.skip && <p>{t(webLimits)}</p>}
@@ -81,7 +82,7 @@ function PlanDetails({ plan, preview = false }: { plan: Plan; preview?: boolean 
 export function NewAudit({ projects, exclusions, navigate, busy, blocked, edit, startFull }: {
   startFull: boolean;
   projects: Project[]; exclusions: Record<number, string[]>; busy: boolean; blocked: boolean;
-  navigate: (page: 'Proyectos' | 'Auditorías activas' | 'API y comunicaciones') => void;
+  navigate: (page: 'Proyectos' | 'Auditorías activas' | 'API y comunicaciones' | 'Bases de datos') => void;
   edit: (project: Project, source: HTMLElement) => void;
 }) {
   const t = useContext(Labels);
@@ -176,7 +177,7 @@ export function NewAudit({ projects, exclusions, navigate, busy, blocked, edit, 
         </label>
         <p>{t(profileScope)}</p>
         {profile === 'custom' && <>
-          {Object.entries(engineNames).filter(([id]) => id !== 'apiLab').map(([id, label]) => <div key={id}>
+          {Object.entries(engineNames).filter(([id]) => id !== 'apiLab' && id !== 'database').map(([id, label]) => <div key={id}>
             <label className="flex gap-2">
               <input type="checkbox" disabled={pending} checked={engines.includes(id)}
                 aria-describedby={id === 'webLab' || id === 'gitHistory' || id === 'authLab' ? `${id}-scope` : undefined}
@@ -194,6 +195,9 @@ export function NewAudit({ projects, exclusions, navigate, busy, blocked, edit, 
           </div>)}
           <button className="secondary justify-self-start" disabled={pending} onClick={() => navigate('API y comunicaciones')}>
             {t('Preparar una simulación en API y comunicaciones')}
+          </button>
+          <button className="secondary justify-self-start" disabled={pending} onClick={() => navigate('Bases de datos')}>
+            {t('Preparar una revisión en Bases de datos')}
           </button>
         </>}
         <p>{t('Revisa el plan antes de aprobarlo. Prepararlo no inicia la auditoría.')}</p>
@@ -218,6 +222,7 @@ function ResultSummary({ result }: { result: Outcome }) {
     {webLab && state !== 'skipped' && <p>{t(webScope)} {t(webLimits)}</p>}
     {authLab && state !== 'skipped' && <p>{t(authScope)}</p>}
     {result.engine === 'apiLab' && state !== 'skipped' && <p>{t('Consulta los casos en API y comunicaciones.')}</p>}
+    {result.engine === 'database' && state !== 'skipped' && <p>{t('Consulta los resultados en Bases de datos o en Informes.')}</p>}
     {result.engine === 'gitHistory' && result.state !== 'skipped' && <p>{t(gitScope)}</p>}
     {reason && <p>{t(reason)}</p>}
     {result.state === 'failed' && <p className="error">{t('No se pudo completar el análisis.')}</p>}
@@ -387,8 +392,9 @@ function AuditCard({ job, openSource, onReviewed }: { job: Job; openSource?: (id
   </article>;
 }
 
-export function Audits({ compact = false, source = false, initialJob, openSource, apiHistory }: {
+export function Audits({ compact = false, source = false, initialJob, openSource, apiHistory, databaseHistory }: {
   apiHistory?: (jobs: Job[]) => React.ReactNode;
+  databaseHistory?: (jobs: Job[]) => React.ReactNode;
   compact?: boolean; source?: boolean; initialJob?: string; openSource?: (id: string) => void;
 }) {
   const t = useContext(Labels);
@@ -418,6 +424,7 @@ export function Audits({ compact = false, source = false, initialJob, openSource
   if (error) return <p className="error p-4" role="alert">{t('No se pudieron actualizar las auditorías. Reintentando…')}</p>;
   if (!jobs) return <p className="p-4" role="status">{t('Cargando…')}</p>;
   if (apiHistory) return apiHistory(jobs.filter(job => job.plan.api));
+  if (databaseHistory) return databaseHistory(jobs.filter(job => job.plan.database));
   if (source) return <SourceHistory jobs={jobs} initialJob={initialJob} />;
   if (!jobs.length) return <div className={compact ? 'empty' : 'empty panel'}>
     <ClipboardList /><h3>{t('Sin auditorías para mostrar')}</h3>
@@ -427,7 +434,7 @@ export function Audits({ compact = false, source = false, initialJob, openSource
     <strong>{job.plan.project}</strong><span className="ml-auto">{t(states[job.state])} · {job.progress}%</span>
   </li>)}</ul>;
   return <>
-    <p className="notice">{t(scope)}</p>
+    {jobs.every(job => !job.plan.database) && <p className="notice">{t(scope)}</p>}
     <h2>{t('En curso y recientes')}</h2>
     {jobs.map(job => <AuditCard key={job.id} job={job} openSource={openSource} onReviewed={reviewed} />)}
   </>;

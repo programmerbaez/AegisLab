@@ -108,6 +108,7 @@ impl Orchestrator {
                 Arc::new(web::Lab),
                 Arc::new(auth::Lab),
                 Arc::new(api::Lab),
+                Arc::new(database::Audit),
             ],
             source,
             queue: Mutex::new(Queue {
@@ -167,7 +168,8 @@ impl Orchestrator {
         {
             return Err("Configuración de acceso no válida".into());
         }
-        if engines.len() > self.engines.len()
+        if engines.iter().any(|id| id == "database")
+            || engines.len() > self.engines.len()
             || (!engines.is_empty() && profile != Profile::Custom)
             || engines.iter().enumerate().any(|(i, id)| {
                 engines[..i].contains(id) || !self.engines.iter().any(|e| e.descriptor().id == *id)
@@ -188,6 +190,30 @@ impl Orchestrator {
             return Err("Exclusiones no válidas".into());
         }
         let plan = self.prepare(project_id, profile, exclusions, &engines, auth, api)?;
+        self.remember(plan, generation)
+    }
+
+    pub fn plan_database(
+        &self,
+        project_id: i64,
+        raw: Option<&str>,
+        lab: bool,
+    ) -> Result<Plan, String> {
+        let generation = self.queue.lock().map_err(|_| BUSY)?.generation()?;
+        let config = DatabasePlan::parse(raw, lab)?;
+        let mut plan = self.prepare(
+            project_id,
+            Profile::Custom,
+            vec![],
+            &["database".into()],
+            None,
+            None,
+        )?;
+        plan.database = Some(config);
+        self.remember(plan, generation)
+    }
+
+    fn remember(&self, plan: Plan, generation: u64) -> Result<Plan, String> {
         let scope = Arc::new(Scope::open(Path::new(&plan.path))?);
         let mut queue = self.queue.lock().map_err(|_| BUSY)?;
         if queue.generation()? != generation {
@@ -234,8 +260,9 @@ impl Orchestrator {
         for scanner in &self.engines {
             let mut e = scanner.descriptor();
             let has = |name| e.capabilities.iter().any(|c| c == name);
+            let exclusive = has("webLab") || has("authLab") || has("apiLab") || has("database");
             let included = match profile {
-                _ if has("gitHistory") || has("webLab") || has("authLab") || has("apiLab") => {
+                _ if has("gitHistory") || exclusive => {
                     profile == Profile::Custom && selected.contains(&e.id)
                 }
                 Profile::Quick => has("inventory") || has("quick"),
@@ -258,7 +285,7 @@ impl Orchestrator {
             {
                 Some("resources")
             } else {
-                if has("webLab") || has("authLab") || has("apiLab") {
+                if exclusive {
                     concurrency = 1;
                 }
                 concurrency = concurrency
@@ -270,6 +297,7 @@ impl Orchestrator {
             engines.push(e);
         }
         Ok(Plan {
+            database: None,
             api,
             auth,
             id: Uuid::new_v4().to_string(),
@@ -309,6 +337,7 @@ impl Orchestrator {
             plan.api.clone(),
         )?;
         current.id.clone_from(&plan.id);
+        current.database.clone_from(&plan.database);
         if current != plan || !scope.same_root(&Scope::open(Path::new(&plan.path))?) {
             return Err(STALE.into());
         }
@@ -469,6 +498,7 @@ impl Orchestrator {
         for (index, scanner) in self.engines.iter().enumerate() {
             let desc = job.plan.engines[index].clone();
             let mut result = Outcome {
+                database_checks: vec![],
                 cases: vec![],
                 matrix: vec![],
                 checks: vec![],
@@ -550,6 +580,7 @@ impl Orchestrator {
                             result.checks = report.checks;
                             result.matrix = report.matrix;
                             result.cases = report.cases;
+                            result.database_checks = report.database_checks;
                             result.findings = report.findings;
                             if !report.partial {
                                 result.passed = report.passed;

@@ -11,7 +11,7 @@
 10. [DAST local](PROJECT_STATUS.md) (parcial: regresiones en memoria; servidores reales y TLS bloqueados)
 11. [Autenticación y permisos](PROJECT_STATUS.md) (laboratorio sintético en memoria; sin servicios reales)
 12. [API y comunicaciones](PROJECT_STATUS.md) (contratos JSON y regresiones sintéticas; sin transporte real)
-13. Bases de datos
+13. [Bases de datos](PROJECT_STATUS.md) (metadatos SQLite, PostgreSQL y MySQL; laboratorio SQLite en copias sintéticas)
 14. Fuzzing
 15. Rendimiento
 16. Escritorio
