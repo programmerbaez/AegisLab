@@ -3,13 +3,14 @@ import type { Finding, Job } from './ipc';
 export type ReportFormat = 'json' | 'markdown' | 'html' | 'xml' | 'csv' | 'sarif';
 export type ReportFilter = { severity?: string; engine?: string; category?: string; review?: string; query?: string };
 export type ReportRow = Finding & { jobId: string; engine: string; engines: string[]; ruleIds: string[]; category: string };
-const redact = (text: string) => text
+const redact = (text: string, anonymize = false) => text
+  .replace(anonymize ? /(^|[\s([=:'",])(?:\/(?:Users|home|private|tmp|Volumes)\/[^\s"'<>),;]*|[A-Za-z]:\\(?:Users\\)?[^\s"'<>),;]*)/gi : /$^/g, '$1[ANONYMIZED]')
   .replace(/\b(?:password|passwd|pwd|secret|token|api[_-]?key|authorization)\b\s*[:=]\s*["']?[^"' \t,;]+/gi, '[REDACTED]')
   .replace(/\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '[REDACTED]')
   .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[REDACTED]');
 function sanitize(value: unknown, anonymize = false, key = ''): unknown {
   if (anonymize && /^(?:path|file|filename|filepath|directory)$/i.test(key) && typeof value === 'string') return '[ANONYMIZED]';
-  if (typeof value === 'string') return redact(value);
+  if (typeof value === 'string') return redact(value, anonymize);
   if (Array.isArray(value)) return value.map(item => sanitize(item, anonymize));
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([childKey, item]) => [childKey, sanitize(item, anonymize, childKey)]));
   return value;
@@ -55,10 +56,29 @@ function status(job: Job) {
   return partial ? 'INCOMPLETE / REVIEW REQUIRED' : 'COMPLETED; review findings for assessment';
 }
 function safeJob(job: Job, anonymize: boolean, index: number): unknown {
-  const safe = sanitize(job, anonymize) as Job;
-  if (!anonymize) return safe;
-  return { ...safe, id: `[ANONYMIZED-${index + 1}]`, plan: { ...safe.plan, id: `[ANONYMIZED-${index + 1}]`, projectId: 0, project: '[ANONYMIZED]', path: '[ANONYMIZED]' },
-    results: safe.results.map(result => ({ ...result, findings: result.findings?.map(f => ({ ...f, file: '[ANONYMIZED]' })) })) };
+  if (!anonymize) return sanitize(job) as Job;
+  return {
+    id: `[ANONYMIZED-${index + 1}]`,
+    state: job.state,
+    progress: job.progress,
+    elapsedMs: job.elapsedMs,
+    plan: {
+      id: `[ANONYMIZED-${index + 1}]`,
+      projectId: 0,
+      project: '[ANONYMIZED]',
+      path: '[ANONYMIZED]',
+      profile: job.plan.profile,
+      engines: job.plan.engines.map(engine => ({ id: engine.id, version: engine.version })),
+      concurrency: job.plan.concurrency,
+    },
+    results: job.results.map(result => ({
+      engine: result.engine,
+      state: result.state,
+      passed: result.passed,
+      metrics: result.metrics,
+      elapsedMs: result.elapsedMs,
+    })),
+  };
 }
 export function serializeReport(input: Job | Job[], format: ReportFormat, anonymize = true, filter: ReportFilter = {}): string {
   const sourceJobs = Array.isArray(input) ? input : [input];

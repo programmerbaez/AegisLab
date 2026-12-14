@@ -8,6 +8,7 @@
     "lint": "eslint src vite.config.ts --max-warnings 0",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
+    "test:reports": "node --experimental-strip-types --test tests/reportExport.test.mjs",
     "tauri": "tauri"
   },
   "browserslist": [

@@ -1,4 +1,18 @@
-# Estado — Fase 20 · Regresiones y CI/CD (parcial)
+# Estado — Fase 21 · Autoauditoría previa a distribución (parcial)
+
+## Fase 21 · Autoauditoría y riesgos de distribución
+
+Se creó [SELF_AUDIT.md](SELF_AUDIT.md) con hallazgos, alcance revisado, pruebas y limitaciones. La revisión detectó y corrigió una fuga alta de privacidad: con anonimización activada, el JSON de informes podía conservar rutas en exclusiones y errores dentro de metadatos. La exportación anonimizada ahora usa una lista explícita de campos permitidos, elimina esos datos y anonimiza rutas reconocibles en texto. `npm run test:reports` incluye pruebas de regresión para esta protección y para el modo no anonimizado explícito.
+
+No se encontró una vulnerabilidad crítica demostrable en las áreas revisadas, pero esto no acredita seguridad total ni preparación para distribuir. No se ejecutaron autoauditorías sobre el proyecto: Fase 06 mantiene bloqueados análisis dinámicos/ejecución de targets hasta verificar aislamiento nativo. Tampoco se lanzaron procesos para medir tiempo real de inicio, RAM, CPU o I/O. La compilación web mide un bundle JS minificado de 747.85 kB (223.67 kB gzip), sobre el aviso de 500 kB.
+
+Pendientes de distribución: validar de forma nativa macOS Monterey y Windows objetivo; firmar/notarizar y probar instaladores, actualización y recuperación; revisar avisos actuales de dependencias con fuentes aprobadas; decidir cifrado/controles para datos locales; probar rendimiento con protocolo seguro; limitar/paginar informes grandes; y verificar garantías de ruta/cancelación en plataformas objetivo. CI compila macOS 13/Windows, no equivale a esos ensayos ni genera instaladores. No declarar el producto invulnerable o aprobado para distribución.
+
+**Verificación ejecutada:** `npm run test:reports` (2 pruebas), `npm run lint`, `npm run typecheck`, `npm run build`; `cargo fmt --all -- --check`, `cargo test --workspace --offline --locked` (131 pruebas), `cargo clippy --workspace --all-targets --offline --locked`, `cargo check --workspace --offline --locked` y `git diff --check` completados. Clippy/check conservan el aviso existente de `workspace.package.authors`; Vite advierte chunk >500 kB. Sin pruebas gráficas, Monterey, Windows local, escaneo dinámico, red, firma o medición de recursos en ejecución.
+
+---
+
+# Histórico — Fase 20 · Regresiones y CI/CD (parcial)
 
 ## Fase 20 · Comparación de auditorías y CI (parcial)
 

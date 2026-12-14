@@ -2,7 +2,7 @@
 
 GitHub Actions runs the locked workspace checks on pushes, pull requests, and manual dispatches. The native compile/check matrix uses macOS 13 and Windows; it does not produce installers or signed application bundles.
 
-The workflow runs `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked`, `cargo test --workspace --locked`, and `cargo check --workspace --locked`, plus the frontend checks `npm ci`, `npm run lint`, `npm run typecheck`, and `npm run build`. Dependency validation uses Cargo's locked metadata and `npm ls --all`; it does not install audit tools, contact external audit services, or run `npm audit`.
+The workflow runs `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked`, `cargo test --workspace --locked`, and `cargo check --workspace --locked`, plus the frontend checks `npm ci`, `npm run lint`, `npm run typecheck`, `npm run test:reports`, and `npm run build`. Dependency validation uses Cargo's locked metadata and `npm ls --all`; it does not install audit tools, contact external audit services, or run `npm audit`.
 
 The frontend `dist/` output is uploaded as a CI artifact for inspection only. There is no release/publish automation, signing, secrets access, or artifact of the native application.
 
