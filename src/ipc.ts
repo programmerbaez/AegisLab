@@ -157,6 +157,10 @@ export const reviewFinding = (jobId: string, engine: string, id: string, review:
 export const cancelAudit = (id: string) => invoke<void>('cancel_audit', { id });
 export const removeProject = (id: number) => invoke<Project[]>('remove_project', { id });
 export const getStorage = () => invoke<{ local: string; documents: string | null; recovery: string | null }>('get_storage');
+export interface OptionalTool {
+  id: string; name: string; purpose: string; status: 'detected' | 'pending'; version: string | null;
+}
+export const getOptionalTools = () => invoke<OptionalTool[]>('optional_tools');
 export const backup = () => invoke<void>('backup');
 export const clearCache = () => invoke<void>('clear_cache');
 export const resetPreferences = () => invoke<Preferences>('reset_preferences');

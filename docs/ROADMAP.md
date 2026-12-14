@@ -15,7 +15,7 @@
 14. Fuzzing
 15. Rendimiento
 16. Escritorio (parcial: heurísticas estáticas sobre raíces locales registradas; sin análisis de binarios ni firma nativa)
-17. Integraciones
+17. Integraciones (parcial: evaluación y catálogo; gestores de componentes y adaptadores pendientes de aislamiento nativo verificado en Fase 06)
 18. IA opcional
 19. Informes
 20. Regresiones y CI/CD

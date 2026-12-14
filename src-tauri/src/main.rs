@@ -120,6 +120,121 @@ fn get_storage(locations: State<'_, Locations>) -> Locations {
     locations.inner().clone()
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OptionalTool {
+    id: &'static str,
+    name: &'static str,
+    purpose: &'static str,
+    status: &'static str,
+    version: Option<String>,
+}
+
+#[tauri::command]
+fn optional_tools() -> Vec<OptionalTool> {
+    if std::env::consts::OS != "macos" {
+        return Vec::new();
+    }
+    const TOOLS: &[(&str, &str, &str, &[&str])] = &[
+        (
+            "gitleaks",
+            "Gitleaks",
+            "Secret detection",
+            &[
+                "/opt/homebrew/bin/gitleaks",
+                "/usr/local/bin/gitleaks",
+                "/usr/bin/gitleaks",
+            ],
+        ),
+        (
+            "osv-scanner",
+            "OSV-Scanner",
+            "Dependency vulnerabilities",
+            &[
+                "/opt/homebrew/bin/osv-scanner",
+                "/usr/local/bin/osv-scanner",
+                "/usr/bin/osv-scanner",
+            ],
+        ),
+        (
+            "cargo-audit",
+            "cargo-audit",
+            "Rust dependency audit",
+            &[
+                "/opt/homebrew/bin/cargo-audit",
+                "/usr/local/bin/cargo-audit",
+                "/usr/bin/cargo-audit",
+            ],
+        ),
+        (
+            "semgrep",
+            "Semgrep",
+            "Static analysis",
+            &[
+                "/opt/homebrew/bin/semgrep",
+                "/usr/local/bin/semgrep",
+                "/usr/bin/semgrep",
+            ],
+        ),
+        (
+            "zap",
+            "OWASP ZAP",
+            "Dynamic application security testing",
+            &[],
+        ),
+        (
+            "cargo-deny",
+            "cargo-deny",
+            "Dependency policy and license checks",
+            &[
+                "/opt/homebrew/bin/cargo-deny",
+                "/usr/local/bin/cargo-deny",
+                "/usr/bin/cargo-deny",
+            ],
+        ),
+        (
+            "trivy",
+            "Trivy",
+            "Vulnerability and configuration scanning",
+            &[
+                "/opt/homebrew/bin/trivy",
+                "/usr/local/bin/trivy",
+                "/usr/bin/trivy",
+            ],
+        ),
+        (
+            "k6",
+            "k6",
+            "Load testing",
+            &["/opt/homebrew/bin/k6", "/usr/local/bin/k6", "/usr/bin/k6"],
+        ),
+        (
+            "cargo-fuzz",
+            "cargo-fuzz",
+            "Rust fuzzing",
+            &[
+                "/opt/homebrew/bin/cargo-fuzz",
+                "/usr/local/bin/cargo-fuzz",
+                "/usr/bin/cargo-fuzz",
+            ],
+        ),
+        ("playwright", "Playwright", "Browser automation", &[]),
+    ];
+    TOOLS
+        .iter()
+        .map(|(id, name, purpose, paths)| {
+            let detected = paths.iter().any(|path| Path::new(path).is_file());
+            OptionalTool {
+                id,
+                name,
+                purpose,
+                status: if detected { "detected" } else { "pending" },
+                version: None,
+            }
+        })
+        .collect()
+}
+
 #[tauri::command]
 async fn get_preferences(store: State<'_, Database>) -> Result<Preferences, String> {
     store.get()?.load().map_err(|e| e.to_string())
@@ -455,7 +570,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            app_status, get_storage, get_preferences, set_preferences,
+            app_status, get_storage, optional_tools, get_preferences, set_preferences,
             reset_preferences, export_preferences, import_preferences,
             get_projects, add_project, update_project, remove_project,
             detect_project, cancel_detection, backup, clear_cache,

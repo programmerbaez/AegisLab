@@ -1,6 +1,6 @@
 import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, ChevronLeft, MonitorCog, Moon, Sun } from 'lucide-react';
-import { type getStorage, type Preferences } from './ipc';
+import { getOptionalTools, type getStorage, type OptionalTool, type Preferences } from './ipc';
 import { Labels, type Label } from './labels';
 
 export const themes = [
@@ -87,9 +87,24 @@ function Fields({ section, prefs, storage, busy, change, wizard }: Options & { s
             onChange={e => change({ ...prefs, autoBackup: e.target.checked })} />
           {t('Crear copias al cerrar la aplicación normalmente')}
         </label>}
-        <p>{t('Motores de pruebas e IA')} · {t('No disponible')}</p>
+        <OptionalTools />
       </>;
   }
+}
+
+function OptionalTools() {
+  const t = useContext(Labels);
+  const [tools, setTools] = useState<OptionalTool[]>([]);
+  useLayoutEffect(() => { void getOptionalTools().then(setTools).catch(() => setTools([])); }, []);
+  return <>
+    <p>{t('Solo se comprueba la existencia en rutas de instalación conocidas. No se buscan en PATH, no se ejecutan ni se instalan herramientas. La versión no se verifica. La ejecución externa sigue bloqueada hasta verificar el sandbox nativo (Fase 06).')}</p>
+    <ul className="grid gap-2">
+      {tools.map(tool => <li key={tool.id}>
+        <strong>{tool.name}</strong> · {tool.purpose} · {t(tool.status === 'detected' ? 'Detectado; versión no verificada' : 'Pendiente')}
+      </li>)}
+    </ul>
+    <p>{t('Controles de instalación, configuración y ejecución no disponibles.')}</p>
+  </>;
 }
 
 const steps = ['Bienvenido a', 'Términos de uso y privacidad', ...sections, 'Todo listo'] as const;

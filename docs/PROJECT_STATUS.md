@@ -1,4 +1,18 @@
-# Estado — Fase 16 · Aplicaciones de escritorio
+# Estado — Fase 17 · Integraciones externas (diseño y evaluación)
+
+## Fase 17 · Catálogo, todavía sin ejecución
+
+La Fase 17 no instala, descarga ni ejecuta herramientas externas. `docs/SECURITY_MODEL.md` mantiene bloqueado el lanzamiento de procesos hasta verificar aislamiento nativo, límites efectivos, red/archivos/credenciales y cierre de descendientes en macOS y Windows. No se añade un ejecutor ni se eleva esta barrera. El núcleo sigue funcionando sin integraciones.
+
+Evaluación y estado: Gitleaks, OSV-Scanner y cargo-audit son candidatos prioritarios; las otras herramientas examinadas son Semgrep, OWASP ZAP, cargo-deny, Trivy, k6, cargo-fuzz y Playwright. El panel de componentes comprueba existencia solo en rutas fijas conocidas de Unix, sin recorrer PATH ni ejecutar `--version`; macOS/Windows no tienen paridad de detección y no se obtiene versión. No hay adaptadores funcionales; gestor de instalación, descarga autorizada, verificación de integridad, actualización, cancelación y desinstalación quedan pendientes de evidencia de aislamiento. No se redistribuye ningún binario.
+
+ZAP, k6 y Playwright implican pruebas dinámicas/servicios; cargo-fuzz compila y ejecuta código objetivo. No pueden limitarse aún con garantías suficientes y permanecen bloqueados. Las opciones estáticas restantes siguen pendientes de parser de salida y normalización/deduplicación. Licencias, plataformas, arquitecturas, dependencias, consumo, formatos y condiciones de redistribución por herramienta se documentan en [evaluación de integraciones](INTEGRATIONS.md); compatibilidad de las distribuciones en Monterey y Windows no validada.
+
+**Verificación:** documentación/catálogo únicamente; no se descargaron ni lanzaron herramientas o proyectos. Fase 06 sin cambios.
+
+---
+
+# Histórico — Fase 16 · Aplicaciones de escritorio
 
 ## Fase 16 · Inspección estática parcial
 
