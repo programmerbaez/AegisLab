@@ -19,6 +19,7 @@ import { ApiLab } from './ApiLab';
 import { DatabaseLab } from './DatabaseLab';
 import { PerformanceLab } from './PerformanceLab';
 import { Dependencies } from './Dependencies';
+import { Assistant } from './Assistant';
 import { Labels, translate, type Label } from './labels';
 import { Recovery, SettingsPanel, Setup, themes, type Operation, type StorageInfo } from './Preferences';
 
@@ -39,7 +40,7 @@ const groups = [
   ]],
 ] as const;
 type Page = typeof groups[number][1][number][0] | 'Configuración';
-const available = (page: Page) => ['Inicio', 'Proyectos', 'Nueva auditoría', 'Auditorías activas', 'Código fuente', 'API y comunicaciones', 'Bases de datos', 'Informes', 'Dependencias', 'Rendimiento', 'Configuración'].includes(page);
+const available = (page: Page) => ['Inicio', 'Proyectos', 'Nueva auditoría', 'Auditorías activas', 'Código fuente', 'API y comunicaciones', 'Bases de datos', 'Informes', 'Dependencias', 'Rendimiento', 'Configuración', 'Asistente IA'].includes(page);
 type Popup = 'Registrar proyecto' | 'Notificaciones' | '¿Reactivar las operaciones?' | Operation |
   { action: 'Editar proyecto' | '¿Quitar proyecto?' | 'Exclusiones'; project: Project };
 type Reading = 'Detectando…' | 'Detección cancelada.' | 'Exclusiones actualizadas. Vuelve a detectar para ver los resultados.' |
@@ -476,6 +477,7 @@ export default function App() {
             </button>}
             <Dependencies active={page === 'Dependencias'} projects={projects} exclusions={exclusions} blocked={blocked}
               busy={running || saving} language={language} navigate={navigate} />
+            {page === 'Asistente IA' && <Assistant />}
             {page === 'Dependencias' ? null : page === 'Inicio' ? <Dashboard open={open} navigate={navigate} projects={projects} busy={saving || running}>
               <ComponentState status={status} loading={loading} />
             </Dashboard> : page === 'Nueva auditoría' ? <NewAudit key={Number(blocked)} blocked={blocked} projects={projects} exclusions={exclusions}

@@ -1,5 +1,13 @@
 # Estado — Fase 17 · Integraciones externas (diseño y evaluación)
 
+## Fase 18 · Asistente IA local (plantillas únicamente)
+
+La pantalla Asistente IA usa exclusivamente hallazgos activos de auditorías guardadas. Permite seleccionar hallazgos, anonimizar rutas a nombre base, previsualizar y generar plantilla Claude Code/Codex tras consentimiento explícito de copia. La salida se sanitiza de correos y patrones comunes de credenciales; conserva solo descripción, severidad, recomendación y ubicación mínima. La plantilla pide contexto/problema, evidencia y archivos disponibles, propuesta defensiva mínima, pruebas y aceptación; indica que texto de hallazgo es dato no confiable. No ejecuta comandos, ataques ni cambios, y no amplía el alcance del proyecto.
+
+La vista previa y el portapapeles contienen únicamente el texto seleccionado y sanitizado; revisar igualmente antes de compartir, ya que la sanitización no garantiza retirar todos los datos sensibles. No hay llamadas de red, adaptadores de proveedor ni almacenamiento de claves. Requisitos de seguridad y matriz de contratos evaluados: [IA opcional](AI_INTEGRATIONS.md). Se mantienen pendientes los adaptadores DeepSeek, Qwen, NVIDIA NIM, OpenRouter, Gemini, Ollama Cloud y OpenAI-compatible/custom, keychain nativo, streaming, límites/cancelación, cuotas/reintentos y costo verificable. No se comparan tokens sin tokenizer exacto; no se prueban conexiones reales.
+
+**Verificación:** `npm run typecheck` y `npx eslint src/Assistant.tsx src/App.tsx --max-warnings 0` completados; no hubo conexiones de red. No se añadieron pruebas automatizadas para sanitización/plantillas.
+
 ## Fase 17 · Catálogo, todavía sin ejecución
 
 La Fase 17 no instala, descarga ni ejecuta herramientas externas. `docs/SECURITY_MODEL.md` mantiene bloqueado el lanzamiento de procesos hasta verificar aislamiento nativo, límites efectivos, red/archivos/credenciales y cierre de descendientes en macOS y Windows. No se añade un ejecutor ni se eleva esta barrera. El núcleo sigue funcionando sin integraciones.
