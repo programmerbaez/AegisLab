@@ -51,6 +51,34 @@ export interface Detection {
   limited: boolean;
 }
 export interface AppStatus { version: string; platform: string; architecture: string; databaseReady: boolean; phase: number }
+export type PerformanceProfile = 'basic' | 'concurrency' | 'stability' | 'custom';
+export interface PerformanceConfig { durationSecs: number; concurrency: number; requestsPerSecond: number }
+export interface PerformanceSample {
+  elapsedMs: number; requests: number; cpuPercent: number | null; memoryUsedMb: number | null;
+  processes: number | null; threads: number | null; diskReadBytes: number | null; diskWrittenBytes: number | null;
+  requestsPerSecond: number; errorRate: number; p50Ms: number | null; p95Ms: number | null; p99Ms: number | null;
+}
+export interface PerformanceResources {
+  cpuPercent: number | null; memoryBytes: number | null; processCount: number | null; threadCount: number | null; diskBytes: number | null;
+}
+export interface PerformanceBaseline {
+  cpuPercent: number | null; memoryUsedMb: number | null; totalMemoryMb: number | null;
+  processes: number | null; threads: number | null;
+}
+export interface PerformanceResult {
+  id: string; appVersion: string; profile: PerformanceProfile; durationMs: number; requests: number; errors: number;
+  startupMs: number | null; baseline: PerformanceBaseline; peak: PerformanceSample; leakTrendMbPerMinute: string;
+  leakEvidence: string; recovered: boolean | null; stopReason: string; series: PerformanceSample[];
+}
+export interface PerformanceSnapshot {
+  running: boolean; profile: string | null; baseline: PerformanceResources | null;
+  sample: PerformanceSample | null; series: PerformanceSample[]; result: PerformanceResult | null;
+}
+export const performanceStart = (profile: string, custom?: PerformanceConfig) =>
+  invoke<PerformanceSnapshot>('performance_start', { profile, custom });
+export const performanceStop = () => invoke<void>('performance_stop');
+export const performanceSnapshot = () => invoke<PerformanceSnapshot>('performance_snapshot');
+export const performanceHistory = () => invoke<PerformanceResult[]>('performance_history');
 export const getStatus = () => invoke<AppStatus>('app_status');
 export const getPreferences = () => invoke<Preferences>('get_preferences');
 export const setPreferences = (prefs: Preferences) => invoke<Preferences>('set_preferences', { prefs });

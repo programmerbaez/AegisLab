@@ -1,4 +1,5 @@
 # Compatibilidad
+Fase 15: `sysinfo` 0.40.5 (dependencia directa; MSRV 1.95) toma CPU y memoria del proceso actual en un workload sintético en memoria; Tokio existente coordina tareas. `cargo check` para `x86_64-apple-darwin` pasó en el entorno actual; no acredita deployment mínimo ni prueba nativa en macOS Monterey. Hilos y disco se reportan como no medidos (`null`); no se añaden permisos ni tráfico de red.
 Fase 13: se reutilizan `rusqlite` con `backup` y SQLite integrado, `tempfile` y `libc`, sin dependencias o permisos adicionales. El laboratorio en disco requiere aislamiento verificado en macOS; Windows queda limitado al modo de metadatos hasta validar permisos privados. PostgreSQL y MySQL no requieren clientes ni servidores instalados.
 
 Fase 12: importación JSON con `serde_json` y servidor sintético en memoria. Sin dependencias, permisos ni migraciones adicionales. Exportación mediante descarga Blob del WebView; pendiente de comprobación interactiva y validación en Windows.

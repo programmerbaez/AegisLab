@@ -17,6 +17,7 @@ import { DetectionResults } from './DetectionResults';
 import { Audits, NewAudit } from './Audits';
 import { ApiLab } from './ApiLab';
 import { DatabaseLab } from './DatabaseLab';
+import { PerformanceLab } from './PerformanceLab';
 import { Dependencies } from './Dependencies';
 import { Labels, translate, type Label } from './labels';
 import { Recovery, SettingsPanel, Setup, themes, type Operation, type StorageInfo } from './Preferences';
@@ -38,7 +39,7 @@ const groups = [
   ]],
 ] as const;
 type Page = typeof groups[number][1][number][0] | 'Configuración';
-const available = (page: Page) => ['Inicio', 'Proyectos', 'Nueva auditoría', 'Auditorías activas', 'Código fuente', 'API y comunicaciones', 'Bases de datos', 'Informes', 'Dependencias', 'Configuración'].includes(page);
+const available = (page: Page) => ['Inicio', 'Proyectos', 'Nueva auditoría', 'Auditorías activas', 'Código fuente', 'API y comunicaciones', 'Bases de datos', 'Informes', 'Dependencias', 'Rendimiento', 'Configuración'].includes(page);
 type Popup = 'Registrar proyecto' | 'Notificaciones' | '¿Reactivar las operaciones?' | Operation |
   { action: 'Editar proyecto' | '¿Quitar proyecto?' | 'Exclusiones'; project: Project };
 type Reading = 'Detectando…' | 'Detección cancelada.' | 'Exclusiones actualizadas. Vuelve a detectar para ver los resultados.' |
@@ -483,6 +484,7 @@ export default function App() {
             : page === 'API y comunicaciones' ? <ApiLab key={Number(blocked)} blocked={blocked} projects={projects} navigate={navigate} />
             : page === 'Bases de datos' || page === 'Informes' ? <DatabaseLab key={`${page}-${blocked}`} reports={page === 'Informes'}
               blocked={blocked} projects={projects} navigate={navigate} />
+            : page === 'Rendimiento' ? <PerformanceLab appVersion={status?.version ?? '—'} />
             : page === 'Auditorías activas' || page === 'Código fuente' ? <>
               <div className="flex items-center justify-between flex-wrap gap-3">
                 <h1>{t(page)}</h1>

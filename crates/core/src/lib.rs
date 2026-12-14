@@ -5,6 +5,7 @@ mod database;
 mod detection;
 #[cfg(test)]
 mod fuzz;
+pub mod performance;
 mod projects;
 mod quality;
 pub mod sca;
@@ -34,6 +35,6 @@ pub fn status() -> AppStatus {
         platform: std::env::consts::OS,
         architecture: std::env::consts::ARCH,
         database_ready: true,
-        phase: 11,
+        phase: 15,
     }
 }

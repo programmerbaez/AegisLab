@@ -2,6 +2,9 @@
 mod files;
 mod preferences;
 
+use aegis_core::performance::{
+    PerformanceConfig, PerformanceEngine, PerformanceResult, PerformanceSnapshot,
+};
 use aegis_core::{
     audit::{Job, Orchestrator, Plan, Profile},
     AppStatus, Detection, Detector, Preferences, Project, Storage, Store,
@@ -20,6 +23,28 @@ use tracing_subscriber::{filter::Targets, prelude::*};
 struct Database(Result<Arc<Store>, aegis_core::AppError>);
 
 struct Audits(Result<Arc<Orchestrator>, String>);
+#[tauri::command]
+fn performance_start(
+    profile: String,
+    custom: Option<PerformanceConfig>,
+    engine: State<'_, PerformanceEngine>,
+) -> Result<PerformanceSnapshot, String> {
+    engine.start(profile, custom)?;
+    Ok(engine.snapshot())
+}
+#[tauri::command]
+fn performance_stop(engine: State<'_, PerformanceEngine>) -> Result<(), String> {
+    engine.stop();
+    Ok(())
+}
+#[tauri::command]
+fn performance_snapshot(engine: State<'_, PerformanceEngine>) -> PerformanceSnapshot {
+    engine.snapshot()
+}
+#[tauri::command]
+fn performance_history(engine: State<'_, PerformanceEngine>) -> Vec<PerformanceResult> {
+    engine.history()
+}
 
 impl Audits {
     fn get(&self) -> Result<&Arc<Orchestrator>, String> {
@@ -359,6 +384,7 @@ async fn clear_cache(
 }
 
 fn shutdown(app: &tauri::AppHandle) {
+    app.state::<PerformanceEngine>().stop();
     if let Ok(audits) = app.state::<Audits>().get() {
         audits.cancel_all();
     }
@@ -424,6 +450,7 @@ fn main() {
             app.manage(Audits(audits));
             app.manage(Database(store));
             app.manage(Reader::default());
+            app.manage(PerformanceEngine::default());
             tracing::info!("Sesión iniciada");
             Ok(())
         })
@@ -434,7 +461,8 @@ fn main() {
             detect_project, cancel_detection, backup, clear_cache,
             scan_dependencies, dependency_sbom,
             security_stopped, stop_all, resume_operations,
-            import_api_contract, plan_audit, plan_database, approve_audit, cancel_audit, list_audits, review_finding
+            import_api_contract, plan_audit, plan_database, approve_audit, cancel_audit, list_audits, review_finding,
+            performance_start, performance_stop, performance_snapshot, performance_history
         ])
         .build(tauri::generate_context!());
     match result {
