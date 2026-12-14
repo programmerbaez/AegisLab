@@ -8,7 +8,7 @@ import { AuthLab, AuthMatrix, authDefaults, authScope, validOrgs } from './AuthL
 const profiles: Record<Profile, Label> = {
   quick: 'Rápida', full: 'Completa', deep: 'Profunda', performance: 'Rendimiento', custom: 'Personalizada',
 };
-const states: Record<Job['state'], Label> = {
+export const states: Record<Job['state'], Label> = {
   queued: 'En cola', running: 'En curso', cancelling: 'Cancelando…', cancelled: 'Cancelada',
   completed: 'Finalizada', partial: 'Parcial', failed: 'Fallida', timedOut: 'Tiempo agotado',
   skipped: 'Omitida', interrupted: 'Interrumpida',
@@ -28,6 +28,7 @@ const engineNames: Record<string, Label> = {
   inventory: 'Inventario del proyecto', quality: 'Calidad y mantenibilidad',
   secrets: 'Secretos en archivos', gitHistory: 'Secretos en el historial de Git',
   webLab: 'Regresión web sintética', authLab: 'Simulación de permisos y sesiones',
+  apiLab: 'Simulación de API',
 };
 const scope = 'Inventario, calidad y búsqueda de secretos en modo de lectura. No se ejecuta código ni se validan credenciales.';
 const profileScope = 'Rápida solo incluye inventario. Completa y Profunda añaden calidad y búsqueda de secretos. El historial de Git solo se revisa si lo seleccionas en Personalizada.';
@@ -80,7 +81,7 @@ function PlanDetails({ plan, preview = false }: { plan: Plan; preview?: boolean 
 export function NewAudit({ projects, exclusions, navigate, busy, blocked, edit, startFull }: {
   startFull: boolean;
   projects: Project[]; exclusions: Record<number, string[]>; busy: boolean; blocked: boolean;
-  navigate: (page: 'Proyectos' | 'Auditorías activas') => void;
+  navigate: (page: 'Proyectos' | 'Auditorías activas' | 'API y comunicaciones') => void;
   edit: (project: Project, source: HTMLElement) => void;
 }) {
   const t = useContext(Labels);
@@ -175,7 +176,7 @@ export function NewAudit({ projects, exclusions, navigate, busy, blocked, edit, 
         </label>
         <p>{t(profileScope)}</p>
         {profile === 'custom' && <>
-          {Object.entries(engineNames).map(([id, label]) => <div key={id}>
+          {Object.entries(engineNames).filter(([id]) => id !== 'apiLab').map(([id, label]) => <div key={id}>
             <label className="flex gap-2">
               <input type="checkbox" disabled={pending} checked={engines.includes(id)}
                 aria-describedby={id === 'webLab' || id === 'gitHistory' || id === 'authLab' ? `${id}-scope` : undefined}
@@ -191,6 +192,9 @@ export function NewAudit({ projects, exclusions, navigate, busy, blocked, edit, 
               </fieldset>}
             </>}
           </div>)}
+          <button className="secondary justify-self-start" disabled={pending} onClick={() => navigate('API y comunicaciones')}>
+            {t('Preparar una simulación en API y comunicaciones')}
+          </button>
         </>}
         <p>{t('Revisa el plan antes de aprobarlo. Prepararlo no inicia la auditoría.')}</p>
         {error && <p className="error" role="alert">{t(error)}</p>}
@@ -213,6 +217,7 @@ function ResultSummary({ result }: { result: Outcome }) {
     <h3>{engineNames[result.engine] ? t(engineNames[result.engine]) : result.engine} · {t(states[state])} · {result.elapsedMs} ms</h3>
     {webLab && state !== 'skipped' && <p>{t(webScope)} {t(webLimits)}</p>}
     {authLab && state !== 'skipped' && <p>{t(authScope)}</p>}
+    {result.engine === 'apiLab' && state !== 'skipped' && <p>{t('Consulta los casos en API y comunicaciones.')}</p>}
     {result.engine === 'gitHistory' && result.state !== 'skipped' && <p>{t(gitScope)}</p>}
     {reason && <p>{t(reason)}</p>}
     {result.state === 'failed' && <p className="error">{t('No se pudo completar el análisis.')}</p>}
@@ -382,7 +387,8 @@ function AuditCard({ job, openSource, onReviewed }: { job: Job; openSource?: (id
   </article>;
 }
 
-export function Audits({ compact = false, source = false, initialJob, openSource }: {
+export function Audits({ compact = false, source = false, initialJob, openSource, apiHistory }: {
+  apiHistory?: (jobs: Job[]) => React.ReactNode;
   compact?: boolean; source?: boolean; initialJob?: string; openSource?: (id: string) => void;
 }) {
   const t = useContext(Labels);
@@ -411,6 +417,7 @@ export function Audits({ compact = false, source = false, initialJob, openSource
   if (!isTauri()) return compact ? <div className="empty"><Laptop />{t('Solo escritorio')}</div> : <DesktopOnly />;
   if (error) return <p className="error p-4" role="alert">{t('No se pudieron actualizar las auditorías. Reintentando…')}</p>;
   if (!jobs) return <p className="p-4" role="status">{t('Cargando…')}</p>;
+  if (apiHistory) return apiHistory(jobs.filter(job => job.plan.api));
   if (source) return <SourceHistory jobs={jobs} initialJob={initialJob} />;
   if (!jobs.length) return <div className={compact ? 'empty' : 'empty panel'}>
     <ClipboardList /><h3>{t('Sin auditorías para mostrar')}</h3>

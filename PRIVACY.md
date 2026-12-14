@@ -1,4 +1,6 @@
 # Privacidad
+En **API y comunicaciones**, los documentos se procesan localmente. El historial y las exportaciones incluyen rutas, métodos, nombres de campos y restricciones. Usa identificadores ficticios: una ruta o un nombre pueden revelar datos privados. No se guarda el documento original ni se envía a un servidor.
+
 No hay telemetría. Preferencias, rutas de proyectos e historial de auditorías se guardan en SQLite local y pueden aparecer en las copias de seguridad. El análisis SCA sin conexión no crea un cliente de red.
 
 **Actualizar datos públicos** requiere confirmación en cada ocasión. OSV recibe ecosistema y nombre del paquete (en Swift, URL de GitHub). Los registros npm, crates.io, PyPI y Packagist reciben nombres para consultar versiones y licencias. GitHub Advisory Database y NVD pueden recibir identificadores GHSA y CVE para completar la gravedad. Los servicios ven la IP del cliente. Los nombres pueden revelar dependencias privadas: usa el modo sin conexión si no tienes permiso para compartirlos. No se envían código, archivos, rutas locales, versiones instaladas ni credenciales del proyecto.

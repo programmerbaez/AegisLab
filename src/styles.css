@@ -233,6 +233,12 @@ textarea { resize: vertical; font-family: ui-monospace, monospace; font-size: 13
   padding: 20px; overflow-wrap: anywhere;
 }
 .preferences input[type=number] { width: 10rem; }
+.api-inputs { display: flex; flex-wrap: wrap; gap: 12px; }
+.api-inputs label { flex: 1 1 122px; min-width: 0; }
+.api-route > .api-inputs label:nth-child(2) { flex: 3 1 210px; }
+.api-inputs input[type=number] { width: 100%; }
+.api-field { border-top: 1px solid var(--edge); padding-top: 12px; }
+.api-inputs input[aria-invalid=true] { border-color: var(--red); }
 .setup {
   --space: clamp(20px, 4vw, 34px);
   display: grid; grid-template-columns: minmax(0, 660px);

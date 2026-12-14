@@ -1,5 +1,7 @@
 //! Planes aprobados y motores locales. No depende de Tauri.
+mod api;
 mod auth;
+pub use api::{import_api_contract, ApiCase, ApiConfig, Endpoint, Field};
 mod scheduler;
 mod web;
 pub use crate::quality::{Finding, Review};
@@ -67,6 +69,8 @@ pub struct Engine {
 #[serde(rename_all = "camelCase")]
 pub struct Plan {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api: Option<ApiConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth: Option<AuthConfig>,
     pub id: String,
     pub project_id: i64,
@@ -92,6 +96,8 @@ pub struct Job {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Outcome {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cases: Vec<ApiCase>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub matrix: Vec<Decision>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -135,6 +141,7 @@ impl Context<'_> {
 
 #[derive(Default)]
 pub struct Report {
+    pub cases: Vec<ApiCase>,
     pub matrix: Vec<Decision>,
     pub checks: Vec<WebCheck>,
     pub findings: Vec<Finding>,

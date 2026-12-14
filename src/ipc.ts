@@ -75,10 +75,20 @@ export interface AuthConfig {
   accounts: { role: 'reader' | 'editor' | 'admin'; org: 1 | 2 }[];
   permissions: { own: boolean[]; peer: boolean[]; admin: boolean }[];
 }
+export interface Endpoint {
+  path: string; method: string; status: number; auth: boolean;
+  fields: { name: string; kind: string; required: boolean; nullable: boolean; min?: number | null; max?: number | null }[];
+  array: boolean; incomplete: boolean;
+}
+export interface ApiConfig {
+  endpoints: Endpoint[]; fixture: 'correct' | 'incorrect'; only?: string | null;
+}
+export const importApiContract = (raw: string) => invoke<Endpoint[]>('import_api_contract', { raw });
 export interface Plan {
   id: string; projectId: number; project: string; path: string; profile: Profile;
   exclusions: string[]; engines: Engine[]; concurrency: number;
   auth?: AuthConfig;
+  api?: ApiConfig;
 }
 type State = 'queued' | 'running' | 'cancelling' | 'cancelled' | 'completed' | 'partial' |
   'failed' | 'timedOut' | 'skipped' | 'interrupted';
@@ -92,6 +102,10 @@ export interface Outcome {
   engine: string; state: State; passed: number; metrics: Record<string, number>;
   error: string | null; elapsedMs: number; findings?: Finding[];
   matrix?: { user: number; role: string; target: string; action: string; expected: boolean; observed: boolean }[];
+  cases?: {
+    id: string; path: string; method: string; category: string; name: string; expected: string; observed: string;
+    status: 'passed' | 'failed' | 'blocked';
+  }[];
   checks?: {
     name: string; expected: string; observed: string; evidence: string; confidence: string;
     status: 'passed' | 'failed' | 'blocked'; reference: string;
@@ -100,8 +114,8 @@ export interface Outcome {
 export interface Job {
   id: string; plan: Plan; state: State; progress: number; elapsedMs: number; results: Outcome[];
 }
-export const planAudit = (projectId: number, profile: Profile, exclusions: string[], engines: string[], auth?: AuthConfig) =>
-  invoke<Plan>('plan_audit', { projectId, profile, exclusions, engines, auth });
+export const planAudit = (projectId: number, profile: Profile, exclusions: string[], engines: string[], auth?: AuthConfig, api?: ApiConfig) =>
+  invoke<Plan>('plan_audit', { projectId, profile, exclusions, engines, auth, api });
 export const approveAudit = (planId: string) => invoke<string>('approve_audit', { planId });
 export const listAudits = () => invoke<Job[]>('list_audits');
 export const reviewFinding = (jobId: string, engine: string, id: string, review: Required<Finding>['review']) =>

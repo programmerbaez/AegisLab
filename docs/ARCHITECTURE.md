@@ -3,6 +3,10 @@
 
 Flujo: React → invoke tipado → comandos Rust → Store → SQLite. El Store serializa acceso mediante Mutex; la configuración utiliza un único registro y migraciones transaccionales. La base se crea en el directorio de datos de la aplicación. El núcleo solo lee proyectos locales autorizados. La red es opcional y está limitada a consultas públicas de SCA.
 
+## Contratos de API · Fase 12
+
+`ApiLab.tsx` envía el JSON seleccionado a `import_api_contract`. `audit/api/import.rs` lo reduce a rutas, métodos y esquemas de respuesta. El orquestador valida `Plan.api` también para entradas manuales y regresiones reimportadas. `apiLab` solo se admite en un plan personalizado exclusivo. `audit/api.rs` selecciona los casos por índice de ruta y clave de control antes de ejecutarlos. `api/server.rs` mantiene el estado solo durante un caso. `Outcome.cases` conserva esperado, observado y estado. Los campos nuevos son opcionales en el historial previo.
+
 ## Autenticación y autorización · Fase 11
 
 `plan_audit` recibe `auth` solo para `authLab` en Personalizada. `AuthConfig` usa arreglos de tamaño fijo y categorías cerradas. El orquestador conserva la configuración en el plan de un solo uso, la compara al aprobar y reserva las dos plazas. `audit/auth/session.rs` proporciona el principal autenticado; `audit/auth.rs` contrasta la política esperada con la aplicación sintética, que solo recibe las cuentas y la variante. Los registros se reinician antes de cada operación.

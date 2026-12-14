@@ -6,6 +6,8 @@
 
 `authLab` también exige selección y aprobación expresas. Solo admite tres identidades numeradas, dos organizaciones, tres roles y permisos booleanos. No acepta contraseñas, tokens, direcciones ni proveedores externos. Las sesiones, el servicio MFA y los registros viven en memoria; se prueban tres fallos fijos en una única cuenta de laboratorio, sin listas de credenciales. Cada ejecución es secuencial, con presupuesto cooperativo de 2 s y parada global. Los fallos intencionados de la aplicación incorrecta no alteran la autorización de AegisLab.
 
+`apiLab` requiere aprobación incluso al repetir un caso. No tiene transporte, credenciales ni acceso a archivos del proyecto. Los métodos de escritura son etiquetas, nunca operaciones sobre datos originales. No se ejecutan scripts ni se siguen servidores, consultas o referencias externas del documento. Máximo 16 operaciones, 17 controles por operación y cuatro solicitudes sintéticas por control, en serie, con parada global y presupuesto de 2 s.
+
 La actualización SCA es opcional y requiere confirmación en la interfaz. El IPC no acepta endpoints; el transporte valida identificadores y usa fuentes públicas fijas. No sigue URLs indicadas por manifiestos ni referencias de avisos. [Datos comunicados](../PRIVACY.md).
 
 `secrets` incluye archivos de entorno no ignorados y nombres del índice Git. `gitHistory` requiere selección expresa en Personalizada. Las reglas no validan credenciales. Ningún candidato se incorpora a la evidencia, logs, IPC o SQLite; no hay canal de IA ni exportación de secretos. Las rutas relativas siguen siendo metadatos privados: evita incluir credenciales en nombres.

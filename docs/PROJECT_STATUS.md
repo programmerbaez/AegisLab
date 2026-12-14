@@ -1,4 +1,16 @@
-# Estado — Fase 11 · Autenticación y autorización en laboratorio
+# Estado — Fase 12 · Contratos y regresiones de API en memoria
+
+En **API y comunicaciones**, elige un proyecto autorizado, importa un JSON o define rutas manuales. Selecciona el servidor sintético correcto o incorrecto, prepara el plan y aprueba la simulación. El historial agrupa casos por ruta, método y categoría. **Preparar repetición** crea un nuevo plan de un solo caso. **Exportar casos JSON** guarda la configuración para volver a importarla, no las respuestas ni el documento original.
+
+- REST: GET, HEAD, OPTIONS, POST, PUT, PATCH y DELETE. OpenAPI 3 y Swagger 2 en JSON: primera respuesta 2xx, objetos o listas de objetos, referencias locales limitadas y seguridad declarada. Postman 2.0/2.1: rutas y tipos inferidos de ejemplos. Sin 2xx se propone 200 como ejemplo, no como evidencia. Máximo 256 KiB, 16 rutas/métodos y 16 campos por respuesta.
+- Se comprueban forma, tipos, obligatoriedad, nulos, extremos enteros o de longitud, campos adicionales, método, estado, sesión y rol sintéticos, repetición, paginación, excepciones y cuota. Para comparar respuestas, incluye por ejemplo `/v1/items` y `/v2/items` con el mismo método. La compatibilidad considera estado, sesión, forma y garantías de los campos anteriores.
+- GraphQL y WebSocket son modalidades manuales: se simulan límites de profundidad y coste (4 y 20), eco y cierre. No se interpretan consultas, SDL ni tramas reales. Sin YAML, validación completa de JSON Schema, esquemas de entrada ni validación recursiva de objetos anidados. La falta de evidencia se muestra como bloqueo y resultado parcial.
+
+**Alcance:** cada caso usa un servidor de prueba Rust en memoria. No se abre ningún puerto ni se contacta al proyecto. Los fallos describen la simulación, no vulnerabilidades de una API real. Las pruebas de transporte siguen bloqueadas por la [Fase 06](SECURITY_MODEL.md).
+
+**Verificación · macOS Monterey Intel:** 112 pruebas de Rust aprobadas, incluidas importación, descartes, límites, aprobación, servidores correcto e incorrecto y repetición individual. Formato, Clippy, compilación Rust, ESLint, TypeScript y Vite correctos; aviso previo de `authors`. Sin verificación interactiva de la descarga ni en Windows.
+
+## Fase 11 · Autenticación y autorización en laboratorio
 
 En **Nueva auditoría → Personalizada**, seleccionar `authLab`. Elegir la aplicación ficticia, asignar rol y organización a U1, U2 y U3, configurar permisos esperados y aprobar el plan. Deben estar representadas las dos organizaciones. No se solicitan credenciales. El laboratorio **no ejecuta ni certifica la aplicación registrada**: la [Fase 06](SECURITY_MODEL.md) mantiene bloqueados los servicios reales.
 

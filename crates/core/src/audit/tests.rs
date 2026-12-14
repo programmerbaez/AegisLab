@@ -85,6 +85,114 @@ fn run(test: impl std::future::Future<Output = ()>) {
 }
 
 #[test]
+fn api_lab_freezes_contracts_and_replays_one_case_without_project_writes() {
+    run(async {
+        let (tmp, store, project) = fixture();
+        let worker = Arc::new(Orchestrator::new(store.clone(), |_| {}).unwrap());
+        let endpoint = serde_json::json!({"path":"/v1/items","method":"DELETE","status":200,"auth":true,
+            "fields":[{"name":"id","kind":"integer","required":true,"nullable":false,"min":1,"max":3}],
+            "array":true,"incomplete":false});
+        let mut config = serde_json::json!({"fixture":"correct","endpoints":[endpoint,endpoint,endpoint,endpoint]});
+        config["endpoints"][1]["path"] = "/v2/items".into();
+        config["endpoints"][2]["method"] = "GRAPHQL".into();
+        config["endpoints"][3]["method"] = "WEBSOCKET".into();
+        let plan = |data: &serde_json::Value| {
+            worker.plan_with_labs(
+                project,
+                Profile::Custom,
+                vec![],
+                vec!["apiLab".into()],
+                None,
+                Some(serde_json::from_value(data.clone()).unwrap()),
+            )
+        };
+        assert!(worker
+            .plan(project, Profile::Custom, vec![], vec!["apiLab".into()])
+            .is_err());
+        assert!(worker
+            .plan(project, Profile::Deep, vec![], vec![])
+            .unwrap()
+            .engines
+            .iter()
+            .any(|e| e.id == "apiLab" && e.skip.is_some()));
+        for path in [
+            "https://invalid.test",
+            "//host",
+            "/../x",
+            "/?token=x",
+            "/a\\b",
+        ] {
+            let mut bad = config.clone();
+            bad["endpoints"][0]["path"] = path.into();
+            assert!(plan(&bad).is_err());
+        }
+        let execute = |p: Plan, state| {
+            assert_eq!(p.concurrency, 1);
+            let id = worker.approve(&p.id).unwrap();
+            assert!(worker.approve(&p.id).is_err());
+            let db = store.clone();
+            async move {
+                let job = wait(&db, &id, state).await;
+                assert_eq!(job.plan.api, p.api);
+                job.results
+                    .into_iter()
+                    .find(|r| r.engine == "apiLab")
+                    .unwrap()
+                    .cases
+            }
+        };
+        let correct = plan(&config).unwrap();
+        assert!(store.list_audits().unwrap().is_empty());
+        let cases = execute(correct, State::Completed).await;
+        assert!(cases.iter().all(|c| c.status != CheckStatus::Failed));
+        assert!(cases
+            .iter()
+            .any(|c| c.id == "1:compat" && c.status == CheckStatus::Passed));
+        config["fixture"] = "incorrect".into();
+        config["endpoints"][1]["fields"][0]["required"] = false.into();
+        let cases = execute(plan(&config).unwrap(), State::Completed).await;
+        for id in [
+            "0:login", "0:role", "0:method", "0:status", "0:schema", "0:null", "0:bounds",
+            "0:extra", "0:error", "0:page", "0:repeat", "0:limit", "1:compat", "2:cost", "3:frame",
+        ] {
+            assert!(
+                cases
+                    .iter()
+                    .any(|c| c.id == id && c.status == CheckStatus::Failed),
+                "{id}"
+            );
+        }
+        config["only"] = "0:cost".into();
+        assert!(plan(&config).is_err());
+        config["only"] = "2:cost".into();
+        let one = execute(plan(&config).unwrap(), State::Completed).await;
+        assert_eq!(
+            one,
+            vec![cases.into_iter().find(|c| c.id == "2:cost").unwrap()]
+        );
+        let imported = import_api_contract(r#"{
+          "info":{"schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+          "event":[{"listen":"prerequest","script":{"exec":["discard-me"]}}],
+          "item":[{"request":{"method":"POST","url":"https://discard-me.invalid/v1/demo?key=discard-me",
+              "body":{"raw":"discard-me"}}}]
+        }"#).unwrap();
+        let reduced = serde_json::json!({"fixture":"correct","endpoints":imported});
+        let approved = plan(&reduced).unwrap();
+        assert!(!serde_json::to_string(&approved.api)
+            .unwrap()
+            .contains("discard-me"));
+        let cases = execute(approved, State::Partial).await;
+        assert!(cases
+            .iter()
+            .any(|c| c.id == "0:coverage" && c.status == CheckStatus::Blocked));
+        assert_eq!(
+            fs::read_to_string(tmp.path().join("project/main.rs")).unwrap(),
+            "fn main() {}"
+        );
+    });
+}
+
+#[test]
 fn auth_lab_freezes_expectations_and_detects_policy_regressions() {
     run(async {
         let (_tmp, store, project) = fixture();
@@ -640,6 +748,7 @@ fn recovery_keeps_completed_engines_without_restarting() {
         progress: 50,
         elapsed_ms: 12,
         results: vec![Outcome {
+            cases: vec![],
             matrix: vec![],
             checks: vec![],
             findings: vec![],

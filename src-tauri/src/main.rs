@@ -267,17 +267,23 @@ fn resume_operations(audits: State<'_, Audits>) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn import_api_contract(raw: String) -> Result<Vec<aegis_core::audit::Endpoint>, &'static str> {
+    aegis_core::audit::import_api_contract(&raw)
+}
+
+#[tauri::command]
 async fn plan_audit(
     project_id: i64,
     profile: Profile,
     exclusions: Vec<String>,
     engines: Vec<String>,
     auth: Option<aegis_core::audit::AuthConfig>,
+    api: Option<aegis_core::audit::ApiConfig>,
     audits: State<'_, Audits>,
 ) -> Result<Plan, String> {
     let result = audits
         .get()?
-        .plan_with_auth(project_id, profile, exclusions, engines, auth);
+        .plan_with_labs(project_id, profile, exclusions, engines, auth, api);
     tracing::info!(ok = result.is_ok(), "Plan local");
     result
 }
@@ -418,7 +424,7 @@ fn main() {
             detect_project, cancel_detection, backup, clear_cache,
             scan_dependencies, dependency_sbom,
             security_stopped, stop_all, resume_operations,
-            plan_audit, approve_audit, cancel_audit, list_audits, review_finding
+            import_api_contract, plan_audit, approve_audit, cancel_audit, list_audits, review_finding
         ])
         .build(tauri::generate_context!());
     match result {

@@ -107,6 +107,7 @@ impl Orchestrator {
                 Arc::new(Secrets { history: true }),
                 Arc::new(web::Lab),
                 Arc::new(auth::Lab),
+                Arc::new(api::Lab),
             ],
             source,
             queue: Mutex::new(Queue {
@@ -141,7 +142,26 @@ impl Orchestrator {
         engines: Vec<String>,
         auth: Option<AuthConfig>,
     ) -> Result<Plan, String> {
+        self.plan_with_labs(project_id, profile, exclusions, engines, auth, None)
+    }
+
+    pub fn plan_with_labs(
+        &self,
+        project_id: i64,
+        profile: Profile,
+        exclusions: Vec<String>,
+        engines: Vec<String>,
+        auth: Option<AuthConfig>,
+        api: Option<ApiConfig>,
+    ) -> Result<Plan, String> {
         let generation = self.queue.lock().map_err(|_| BUSY)?.generation()?;
+        if engines.iter().any(|id| id == "apiLab") != api.is_some()
+            || api
+                .as_ref()
+                .is_some_and(|config| engines.len() != 1 || !config.valid())
+        {
+            return Err("Contrato o caso de API no válido".into());
+        }
         if engines.iter().any(|id| id == "authLab") != auth.is_some()
             || auth.as_ref().is_some_and(|config| !config.valid())
         {
@@ -167,7 +187,7 @@ impl Orchestrator {
         {
             return Err("Exclusiones no válidas".into());
         }
-        let plan = self.prepare(project_id, profile, exclusions, &engines, auth)?;
+        let plan = self.prepare(project_id, profile, exclusions, &engines, auth, api)?;
         let scope = Arc::new(Scope::open(Path::new(&plan.path))?);
         let mut queue = self.queue.lock().map_err(|_| BUSY)?;
         if queue.generation()? != generation {
@@ -199,6 +219,7 @@ impl Orchestrator {
         exclusions: Vec<String>,
         selected: &[String],
         auth: Option<AuthConfig>,
+        api: Option<ApiConfig>,
     ) -> Result<Plan, String> {
         let project = self
             .store
@@ -214,7 +235,7 @@ impl Orchestrator {
             let mut e = scanner.descriptor();
             let has = |name| e.capabilities.iter().any(|c| c == name);
             let included = match profile {
-                _ if has("gitHistory") || has("webLab") || has("authLab") => {
+                _ if has("gitHistory") || has("webLab") || has("authLab") || has("apiLab") => {
                     profile == Profile::Custom && selected.contains(&e.id)
                 }
                 Profile::Quick => has("inventory") || has("quick"),
@@ -237,7 +258,7 @@ impl Orchestrator {
             {
                 Some("resources")
             } else {
-                if has("webLab") || has("authLab") {
+                if has("webLab") || has("authLab") || has("apiLab") {
                     concurrency = 1;
                 }
                 concurrency = concurrency
@@ -249,6 +270,7 @@ impl Orchestrator {
             engines.push(e);
         }
         Ok(Plan {
+            api,
             auth,
             id: Uuid::new_v4().to_string(),
             project_id,
@@ -284,6 +306,7 @@ impl Orchestrator {
             plan.exclusions.clone(),
             &eligible,
             plan.auth.clone(),
+            plan.api.clone(),
         )?;
         current.id.clone_from(&plan.id);
         if current != plan || !scope.same_root(&Scope::open(Path::new(&plan.path))?) {
@@ -446,6 +469,7 @@ impl Orchestrator {
         for (index, scanner) in self.engines.iter().enumerate() {
             let desc = job.plan.engines[index].clone();
             let mut result = Outcome {
+                cases: vec![],
                 matrix: vec![],
                 checks: vec![],
                 findings: vec![],
@@ -525,6 +549,7 @@ impl Orchestrator {
                             result.metrics = report.metrics;
                             result.checks = report.checks;
                             result.matrix = report.matrix;
+                            result.cases = report.cases;
                             result.findings = report.findings;
                             if !report.partial {
                                 result.passed = report.passed;

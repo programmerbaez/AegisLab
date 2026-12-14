@@ -15,6 +15,7 @@ import {
 } from './ipc';
 import { DetectionResults } from './DetectionResults';
 import { Audits, NewAudit } from './Audits';
+import { ApiLab } from './ApiLab';
 import { Dependencies } from './Dependencies';
 import { Labels, translate, type Label } from './labels';
 import { Recovery, SettingsPanel, Setup, themes, type Operation, type StorageInfo } from './Preferences';
@@ -36,7 +37,7 @@ const groups = [
   ]],
 ] as const;
 type Page = typeof groups[number][1][number][0] | 'Configuración';
-const available = (page: Page) => ['Inicio', 'Proyectos', 'Nueva auditoría', 'Auditorías activas', 'Código fuente', 'Dependencias', 'Configuración'].includes(page);
+const available = (page: Page) => ['Inicio', 'Proyectos', 'Nueva auditoría', 'Auditorías activas', 'Código fuente', 'API y comunicaciones', 'Dependencias', 'Configuración'].includes(page);
 type Popup = 'Registrar proyecto' | 'Notificaciones' | '¿Reactivar las operaciones?' | Operation |
   { action: 'Editar proyecto' | '¿Quitar proyecto?' | 'Exclusiones'; project: Project };
 type Reading = 'Detectando…' | 'Detección cancelada.' | 'Exclusiones actualizadas. Vuelve a detectar para ver los resultados.' |
@@ -478,6 +479,7 @@ export default function App() {
             </Dashboard> : page === 'Nueva auditoría' ? <NewAudit key={Number(blocked)} blocked={blocked} projects={projects} exclusions={exclusions}
               navigate={navigate} busy={running || saving} startFull={startFull}
               edit={(project, source) => open({ action: 'Exclusiones', project }, source)} />
+            : page === 'API y comunicaciones' ? <ApiLab key={Number(blocked)} blocked={blocked} projects={projects} navigate={navigate} />
             : page === 'Auditorías activas' || page === 'Código fuente' ? <>
               <div className="flex items-center justify-between flex-wrap gap-3">
                 <h1>{t(page)}</h1>
