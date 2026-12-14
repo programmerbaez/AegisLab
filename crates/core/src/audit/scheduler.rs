@@ -102,6 +102,7 @@ impl Orchestrator {
             store,
             engines: vec![
                 Arc::new(Inventory),
+                Arc::new(Desktop),
                 source.clone(),
                 Arc::new(Secrets { history: false }),
                 Arc::new(Secrets { history: true }),

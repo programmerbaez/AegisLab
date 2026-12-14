@@ -29,6 +29,7 @@ const engineNames: Record<string, Label> = {
   secrets: 'Secretos en archivos', gitHistory: 'Secretos en el historial de Git',
   webLab: 'Regresión web sintética', authLab: 'Simulación de permisos y sesiones',
   apiLab: 'Simulación de API', database: 'Bases de datos',
+  desktop: 'Seguridad de aplicaciones de escritorio',
 };
 const scope = 'Inventario, calidad y búsqueda de secretos en modo de lectura. No se ejecuta código ni se validan credenciales.';
 const profileScope = 'Rápida solo incluye inventario. Completa y Profunda añaden calidad y búsqueda de secretos. El historial de Git solo se revisa si lo seleccionas en Personalizada.';
@@ -37,6 +38,7 @@ const webScope = 'Simulación local en memoria. No prueba la aplicación ni el p
 const webLimits = 'Hasta 19 solicitudes internas en 2 segundos, una a la vez. Profundidad: 0. La comprobación de TLS queda bloqueada.';
 const qualityLimits = 'Hasta 512 KiB por archivo, 32 MiB de lectura y 100 observaciones por revisión.';
 const qualityScope = 'Reglas para Rust, Swift, PHP, JavaScript, TypeScript y Python. En PHP, una llamada a dd solo es un indicio de Laravel.';
+const desktopScope = 'Análisis estático de solo lectura del proyecto local registrado y revalidado. No ejecuta binarios; .exe y .msi no son compatibles.';
 
 function DesktopOnly() {
   const t = useContext(Labels);
@@ -67,6 +69,7 @@ function PlanDetails({ plan, preview = false }: { plan: Plan; preview?: boolean 
       <p>{t('Riesgo')}: {engine.risk === 'readOnly' ? t('Solo lectura') : engine.risk}
         {' · '}{engine.id === 'database' && plan.database ? t(plan.database.lab ? 'Laboratorio SQLite' : 'Análisis estático de solo lectura')
           : engine.id === 'authLab' ? t(authScope) : engine.id === 'webLab' ? t(webScope) : engine.id === 'quality' ? t(qualityScope)
+          : engine.id === 'desktop' ? t(desktopScope)
           : `${t('Tecnologías')}: ${engine.technologies.includes('*') ? t('Todas') : engine.technologies.join(', ') || t('Todas')}`}</p>
       {engine.id === 'quality' && !engine.skip && <p>{t(qualityLimits)}</p>}
       {engine.id === 'webLab' && !engine.skip && <p>{t(webLimits)}</p>}
@@ -180,7 +183,7 @@ export function NewAudit({ projects, exclusions, navigate, busy, blocked, edit, 
           {Object.entries(engineNames).filter(([id]) => id !== 'apiLab' && id !== 'database').map(([id, label]) => <div key={id}>
             <label className="flex gap-2">
               <input type="checkbox" disabled={pending} checked={engines.includes(id)}
-                aria-describedby={id === 'webLab' || id === 'gitHistory' || id === 'authLab' ? `${id}-scope` : undefined}
+                aria-describedby={id === 'webLab' || id === 'gitHistory' || id === 'authLab' || id === 'desktop' ? `${id}-scope` : undefined}
                 onChange={e => setEngines(e.target.checked ? [...engines, id] : engines.filter(item => item !== id))} />
               {t(label)} ({id})
             </label>
@@ -192,6 +195,7 @@ export function NewAudit({ projects, exclusions, navigate, busy, blocked, edit, 
                 <AuthLab config={auth} onChange={setAuth} />
               </fieldset>}
             </>}
+            {id === 'desktop' && <p id="desktop-scope" className="mt-1 text-sm">{t(desktopScope)}</p>}
           </div>)}
           <button className="secondary justify-self-start" disabled={pending} onClick={() => navigate('API y comunicaciones')}>
             {t('Preparar una simulación en API y comunicaciones')}
@@ -230,7 +234,7 @@ function ResultSummary({ result }: { result: Outcome }) {
     {result.metrics.files === 0 && <p className="notice">{t('No se incluyeron archivos en esta revisión.')}</p>}
     {Object.keys(result.metrics).some(key => metrics[key]) && <dl className="metrics">
       {Object.entries(result.metrics).map(([key, value]) => metrics[key] &&
-        <div key={key}><dt>{t(metrics[key])}</dt><dd>{value}</dd></div>)}
+        <div key={key}><dt>{t(result.engine === 'desktop' && key === 'files' ? 'Archivos candidatos' : metrics[key])}</dt><dd>{value}</dd></div>)}
     </dl>}
     {authLab && !!result.matrix?.length && <AuthMatrix rows={result.matrix} />}
     {(webLab || authLab) && !!result.checks?.length && <div className="grid gap-2">
@@ -383,6 +387,26 @@ function AuditCard({ job, openSource, onReviewed }: { job: Job; openSource?: (id
       <ResultSummary result={result} />
       {(result.engine === 'secrets' || result.engine === 'gitHistory') &&
         <SecretResults job={job} result={result} onReviewed={onReviewed} />}
+      {result.engine === 'desktop' && !!result.findings?.length && <div className="grid gap-2 mt-3">
+        <p>{t('Heurística')} · {t('Un hecho indica que se encontró un marcador de tarea. Las heurísticas señalan posibles problemas que debes revisar.')}</p>
+        {result.findings.map(finding => <details className="notice" key={finding.id}>
+          <summary>{t('Heurística')} · {finding.description} · {finding.file}:{finding.line}</summary>
+          <dl>
+            <dt>{t('Gravedad')}</dt><dd>{levels[finding.severity] ? t(levels[finding.severity]) : finding.severity}</dd>
+            <dt>{t('Confianza')}</dt><dd>{levels[finding.confidence] ? t(levels[finding.confidence]) : finding.confidence}</dd>
+            <dt>{t('Evidencia')}</dt><dd>{finding.evidence}</dd>
+            <dt>{t('Causa')}</dt><dd>{finding.cause}</dd>
+            <dt>{t('Recomendación')}</dt><dd>{finding.recommendation}</dd>
+          </dl>
+        </details>)}
+      </div>}
+      {result.engine === 'desktop' && result.metrics.files > 0 && !result.findings?.length &&
+        ((result.state === 'partial' && result.metrics.limited > 0) ||
+          (result.state === 'completed' && result.metrics.limited === 0)) && <p className="notice">
+          {result.state === 'partial'
+            ? t('Resultados parciales. Se alcanzó un límite o se omitieron archivos.')
+            : t('Sin observaciones en los archivos revisados.')}
+        </p>}
       {result.engine === 'quality' && result.state !== 'skipped' && openSource &&
         <button className="secondary" onClick={() => openSource(job.id)}>{t('Ver revisión de calidad')}</button>}
     </div>)}

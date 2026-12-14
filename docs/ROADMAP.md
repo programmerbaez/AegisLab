@@ -14,7 +14,7 @@
 13. [Bases de datos](PROJECT_STATUS.md) (metadatos SQLite, PostgreSQL y MySQL; laboratorio SQLite en copias sintéticas)
 14. Fuzzing
 15. Rendimiento
-16. Escritorio
+16. Escritorio (parcial: heurísticas estáticas sobre raíces locales registradas; sin análisis de binarios ni firma nativa)
 17. Integraciones
 18. IA opcional
 19. Informes

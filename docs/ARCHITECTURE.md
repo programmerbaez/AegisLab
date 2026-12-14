@@ -3,6 +3,10 @@
 
 Flujo: React → invoke tipado → comandos Rust → Store → SQLite. El Store serializa acceso mediante Mutex; la configuración utiliza un único registro y migraciones transaccionales. La base se crea en el directorio de datos de la aplicación. El núcleo solo lee proyectos locales autorizados. La red es opcional y está limitada a consultas públicas de SCA.
 
+## Escritorio · Fase 16 parcial
+
+El motor optativo `desktop` es un `Scanner` del orquestador. Reutiliza `detection/walk.rs` para leer candidatos UTF-8 dentro de la raíz local revalidada, con los mismos límites, exclusiones, cancelación y apertura sin seguimiento de enlaces. Solo produce hallazgos léxicos de baja confianza; no conserva fragmentos fuente, procesa binarios/paquetes ni lanza aplicaciones o herramientas del sistema. La interfaz no recibe rutas adicionales ni incorpora un selector de archivos.
+
 ## Auditoría de bases de datos · Fase 13
 
 `DatabaseLab.tsx` prepara mediante `plan_database` un plan exclusivo de `database`. El orquestador rechaza su selección genérica. `audit/database.rs` valida el formato cerrado antes de encolar y conserva el esquema inmutable en memoria, excluido de la serialización. Los adaptadores `Sqlite`, `Postgres` y `Mysql` aplican reglas específicas sobre metadatos. Solo el modo explícito sin JSON accede a `audit/database/sqlite.rs`, que genera su propia base de prueba. `Outcome.databaseChecks` alimenta el historial y la exportación de Informes sin migrar auditorías anteriores.

@@ -553,14 +553,29 @@ fn quality_respects_scope_reuses_results_and_never_persists_source() {
         }
         fs::write(root.join("main.rs"), "fn done() {}\n").unwrap();
         let changed = wait(&store, &start(), State::Completed).await;
-        assert_eq!(changed.results[1].metrics["reused"], 0);
-        assert!(changed.results[1].findings.is_empty());
+        let quality = changed
+            .results
+            .iter()
+            .find(|r| r.engine == "quality")
+            .unwrap();
+        assert_eq!(quality.metrics["reused"], 0);
+        assert!(quality.findings.is_empty());
         worker.clear_source_cache();
         let cleared = wait(&store, &start(), State::Completed).await;
-        assert_eq!(cleared.results[1].metrics["reused"], 0);
+        let quality = cleared
+            .results
+            .iter()
+            .find(|r| r.engine == "quality")
+            .unwrap();
+        assert_eq!(quality.metrics["reused"], 0);
         fs::write(root.join("main.rs"), [0, 1, 2]).unwrap();
         let incomplete = wait(&store, &start(), State::Partial).await;
-        assert_eq!(incomplete.results[1].metrics["limited"], 1);
+        let quality = incomplete
+            .results
+            .iter()
+            .find(|r| r.engine == "quality")
+            .unwrap();
+        assert_eq!(quality.metrics["limited"], 1);
     });
 }
 
@@ -617,14 +632,29 @@ fn secrets_are_local_redacted_deduplicated_and_reviewable() {
             .review_finding(&job.id, "secrets", id, Some(Review::FalsePositive))
             .unwrap();
         let saved = store.list_audits().unwrap().remove(0);
+        let saved_secrets = saved
+            .results
+            .iter()
+            .find(|r| r.engine == "secrets")
+            .unwrap();
         assert_eq!(
-            saved.results[2].findings[0].review,
+            saved_secrets.findings[0].review,
             Some(Review::FalsePositive)
         );
         let restored = store.review_finding(&job.id, "secrets", id, None).unwrap();
-        assert!(restored.results[2].findings[0].review.is_none());
+        let restored_secrets = restored
+            .results
+            .iter()
+            .find(|r| r.engine == "secrets")
+            .unwrap();
+        assert!(restored_secrets.findings[0].review.is_none());
         let second = wait(&store, &start(), State::Completed).await;
-        assert_ne!(second.results[2].findings[0].id, *id);
+        let second_secrets = second
+            .results
+            .iter()
+            .find(|r| r.engine == "secrets")
+            .unwrap();
+        assert_ne!(second_secrets.findings[0].id, *id);
         drop(worker);
         drop(store);
         for entry in fs::read_dir(tmp.path()).unwrap().flatten() {
@@ -654,9 +684,10 @@ fn quality_is_opt_in_for_custom_and_bounded_for_full() {
         }
         let plan = worker.plan(project, Profile::Full, vec![], vec![]).unwrap();
         let job = wait(&store, &worker.approve(&plan.id).unwrap(), State::Partial).await;
-        assert_eq!(job.results[1].findings.len(), 100);
-        assert_eq!(job.results[1].metrics["limited"], 1);
-        assert_eq!(job.results[1].passed, 0);
+        let quality = job.results.iter().find(|r| r.engine == "quality").unwrap();
+        assert_eq!(quality.findings.len(), 100);
+        assert_eq!(quality.metrics["limited"], 1);
+        assert_eq!(quality.passed, 0);
     });
 }
 

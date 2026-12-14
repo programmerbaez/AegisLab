@@ -247,6 +247,7 @@ impl SourceCache {
 }
 
 struct Walker<'a> {
+    desktop: Option<Vec<Finding>>,
     dependencies: Option<&'a mut crate::sca::Workspace>,
     exposure: Option<&'a mut exposure::Pass>,
     source: Option<&'a mut SourcePass>,
@@ -258,6 +259,118 @@ struct Walker<'a> {
     bytes: u64,
     patterns: usize,
     result: Scan,
+}
+
+pub(crate) fn desktop_scan(
+    root: &Scope,
+    exclusions: &[String],
+    cancel: &AtomicBool,
+) -> Result<(Vec<Finding>, usize, bool), String> {
+    let mut walker = Walker {
+        desktop: Some(Vec::new()),
+        dependencies: None,
+        exposure: None,
+        source: None,
+        cancel,
+        previous: &HashMap::new(),
+        user: filters(exclusions, cancel)?,
+        ignores: Vec::new(),
+        entries: 0,
+        bytes: 0,
+        patterns: 0,
+        result: Scan::default(),
+    };
+    walker.visit(&root.dir, "", 0)?;
+    check(cancel)?;
+    let files = walker.result.files.len();
+    Ok((
+        walker.desktop.unwrap_or_default(),
+        files,
+        walker.result.limited || files == 0,
+    ))
+}
+
+fn desktop_candidate(path: &str) -> bool {
+    let p = path.to_ascii_lowercase();
+    [
+        ".rs",
+        ".swift",
+        ".c",
+        ".h",
+        ".m",
+        ".mm",
+        ".cpp",
+        ".cc",
+        ".cxx",
+        ".hpp",
+        ".hh",
+        ".plist",
+        ".entitlements",
+        ".json",
+        ".toml",
+    ]
+    .iter()
+    .any(|ext| p.ends_with(ext))
+}
+
+fn desktop_line(out: &mut Vec<Finding>, path: &str, text: &str) {
+    for (line, raw) in text.lines().enumerate() {
+        let s = raw.to_ascii_lowercase();
+        let (id, description, tech) =
+            if s.contains("std::process::command") || s.contains("command::new") {
+                (
+                    "desktop.child-process",
+                    "Review child-process creation",
+                    "Rust",
+                )
+            } else if s.contains("dangerousremote")
+                || s.contains("dangerous_disable_asset_csp")
+                || s.contains("\"all\": true")
+            {
+                (
+                    "desktop.webview-permissive",
+                    "Review permissive WebView capability",
+                    "Tauri",
+                )
+            } else if s.contains("invoke_handler") || s.contains("#[tauri::command]") {
+                (
+                    "desktop.ipc-review",
+                    "Review exposed IPC command boundary",
+                    "Tauri",
+                )
+            } else if s.contains("com.apple.security.app-sandbox")
+                && (s.contains("false") || s.contains("<false"))
+            {
+                (
+                    "desktop.entitlement-review",
+                    "Review disabled macOS application sandbox",
+                    "macOS",
+                )
+            } else {
+                continue;
+            };
+        if out.len() >= 100 {
+            return;
+        }
+        out.push(Finding {
+            review: None,
+            id: id.into(),
+            description: description.into(),
+            technologies: vec![tech.into()],
+            severity: "low".into(),
+            confidence: "low".into(),
+            cwe: None,
+            recommendation:
+                "Review effective configuration and surrounding code; lexical heuristic only."
+                    .into(),
+            file: path.into(),
+            line: line + 1,
+            evidence: description.into(),
+            cause: "Lexical heuristic; does not resolve runtime behavior or effective policy."
+                .into(),
+            confirmed: false,
+        });
+    }
 }
 
 pub(super) fn scan(
@@ -298,6 +411,7 @@ fn traverse(
 ) -> Result<Scan, String> {
     check(cancel)?;
     let mut walker = Walker {
+        desktop: None,
         dependencies,
         exposure,
         source,
@@ -459,8 +573,10 @@ impl Walker<'_> {
 
     fn visit(&mut self, dir: &Dir, prefix: &str, depth: usize) -> Result<(), String> {
         check(self.cancel)?;
-        let analyzing =
-            self.source.is_some() || self.exposure.is_some() || self.dependencies.is_some();
+        let analyzing = self.source.is_some()
+            || self.exposure.is_some()
+            || self.dependencies.is_some()
+            || self.desktop.is_some();
         let entries = match dir.entries() {
             Ok(entries) => entries,
             Err(_) if depth == 0 => return Err(ROOT_ERROR.into()),
@@ -524,6 +640,7 @@ impl Walker<'_> {
                 }
             } else if (self.source.is_some()
                 && (name.to_ascii_lowercase().starts_with(".env") || !quality::supports(&path)))
+                || (self.desktop.is_some() && !desktop_candidate(&path))
                 || (self.dependencies.is_some() && !crate::sca::supports(&name))
             {
                 continue;
@@ -544,6 +661,21 @@ impl Walker<'_> {
                         self.cancel,
                     );
                     self.exposure = Some(pass);
+                } else if self.desktop.is_some() {
+                    self.result.files.insert(
+                        path.clone(),
+                        Cached {
+                            size: stamp.size,
+                            facts: Facts::default(),
+                            stamp: None,
+                        },
+                    );
+                    let text = self.text(file, &stamp, MAX_FILE);
+                    if let Some(text) = text {
+                        desktop_line(self.desktop.as_mut().unwrap(), &path, &text);
+                    } else {
+                        self.result.limited = true;
+                    }
                 } else if let Some(pass) = self.source.take() {
                     self.source_file(pass, path, file, stamp)?;
                     self.source = Some(pass);
@@ -982,6 +1114,7 @@ mod tests {
         fs::write(root.join("package.json"), "{}").unwrap();
         let dir = Scope::open(&root).unwrap().dir;
         let mut walker = Walker {
+            desktop: None,
             dependencies: None,
             exposure: None,
             source: None,
@@ -1028,5 +1161,85 @@ mod tests {
         let second = scan(&root, &[], &AtomicBool::new(false), &first.files).unwrap();
         assert_eq!(second.reused, 1);
         assert!(second.limited);
+    }
+    #[test]
+    fn desktop_scanner_reads_only_bounded_fixture_text() {
+        let (_tmp, root) = fixture();
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::write(root.join("src/main.rs"), "std::process::Command::new(x);").unwrap();
+        let scope = Scope::open(&root).unwrap();
+        let (findings, files, partial) =
+            desktop_scan(&scope, &[], &AtomicBool::new(false)).unwrap();
+        assert!(!partial);
+        assert_eq!(files, 1);
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].id, "desktop.child-process");
+        assert!(!findings[0].confirmed);
+    }
+
+    #[test]
+    fn desktop_candidates_include_source_configs_and_skip_unrelated_files() {
+        let (_tmp, root) = fixture();
+        fs::write(root.join("View.swift"), "Process(). // invoke_handler").unwrap();
+        fs::write(root.join("main.cpp"), "system(command); // invoke_handler").unwrap();
+        fs::write(root.join("main.c"), "system(command); // invoke_handler").unwrap();
+        fs::write(
+            root.join("tauri.conf.json"),
+            r#"{"dangerousRemoteDomainIpcAccess":true}"#,
+        )
+        .unwrap();
+        fs::write(root.join("notes.txt"), "dangerousRemoteDomainIpcAccess").unwrap();
+        let scope = Scope::open(&root).unwrap();
+        let (findings, files, partial) =
+            desktop_scan(&scope, &[], &AtomicBool::new(false)).unwrap();
+        assert!(!partial);
+        assert_eq!(files, 4);
+        assert!(findings
+            .iter()
+            .any(|f| f.id == "desktop.webview-permissive" && f.file == "tauri.conf.json"));
+        assert!(findings.iter().any(|f| f.file == "View.swift"));
+        assert!(findings.iter().any(|f| f.file == "main.c"));
+        assert!(findings.iter().any(|f| f.file == "main.cpp"));
+        assert!(findings
+            .iter()
+            .all(|f| f.confidence == "low" && !f.confirmed));
+        assert!(!findings.iter().any(|f| f.file == "notes.txt"));
+    }
+
+    #[test]
+    fn desktop_scan_marks_oversized_candidate_partial() {
+        let (_tmp, root) = fixture();
+        let big = fs::File::create(root.join("main.rs")).unwrap();
+        big.set_len(MAX_FILE + 1).unwrap();
+        let scope = Scope::open(&root).unwrap();
+        let (_, files, partial) = desktop_scan(&scope, &[], &AtomicBool::new(false)).unwrap();
+        assert_eq!(files, 1);
+        assert!(partial);
+    }
+
+    #[test]
+    fn desktop_scan_with_no_candidate_is_unassessed() {
+        let (_tmp, root) = fixture();
+        fs::write(root.join("readme.txt"), "not a desktop source").unwrap();
+        let scope = Scope::open(&root).unwrap();
+        let (findings, files, partial) =
+            desktop_scan(&scope, &[], &AtomicBool::new(false)).unwrap();
+        assert!(findings.is_empty());
+        assert_eq!(files, 0);
+        assert!(partial);
+    }
+
+    #[test]
+    fn desktop_scan_honors_exclusions() {
+        let (_tmp, root) = fixture();
+        fs::write(root.join("excluded.rs"), "std::process::Command::new(x);").unwrap();
+        fs::write(root.join("included.swift"), "invoke_handler").unwrap();
+        let scope = Scope::open(&root).unwrap();
+        let (findings, files, partial) =
+            desktop_scan(&scope, &["excluded.rs".into()], &AtomicBool::new(false)).unwrap();
+        assert!(!partial);
+        assert_eq!(files, 1);
+        assert!(findings.iter().all(|f| f.file != "excluded.rs"));
+        assert!(findings.iter().any(|f| f.file == "included.swift"));
     }
 }

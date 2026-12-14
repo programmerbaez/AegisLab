@@ -163,6 +163,7 @@ pub trait Scanner: Send + Sync {
 }
 
 struct Inventory;
+struct Desktop;
 
 struct Secrets {
     history: bool,
@@ -242,6 +243,38 @@ impl Scanner for Inventory {
         Ok(Report {
             partial: metrics["limited"] != 0 || metrics["files"] == 0,
             metrics,
+            ..Report::default()
+        })
+    }
+}
+
+impl Scanner for Desktop {
+    fn descriptor(&self) -> Engine {
+        Engine {
+            id: "desktop".into(),
+            technologies: vec![
+                "Rust".into(),
+                "Tauri".into(),
+                "Swift".into(),
+                "C".into(),
+                "C++".into(),
+            ],
+            capabilities: vec!["desktop-static".into()],
+            ..Inventory.descriptor()
+        }
+    }
+    fn run(&self, ctx: Context<'_>) -> Result<Report, &'static str> {
+        let (findings, files, limited) =
+            crate::detection::desktop::scan(ctx.scope, &ctx.plan.exclusions, ctx.cancel)
+                .map_err(|_| "desktop")?;
+        Ok(Report {
+            partial: limited,
+            metrics: BTreeMap::from([
+                ("files".into(), files as u64),
+                ("findings".into(), findings.len() as u64),
+                ("limited".into(), u64::from(limited)),
+            ]),
+            findings,
             ..Report::default()
         })
     }

@@ -1,4 +1,5 @@
 # Compatibilidad
+Fase 16 (parcial): no añade dependencias, permisos de WebView ni procesos auxiliares. Usa el recorrido multiplataforma existente; no incluye verificación de firma nativa ni adaptadores específicos de macOS/Windows. La compatibilidad del analizador no implica que sus heurísticas se hayan validado en esas plataformas.
 Fase 15: `sysinfo` 0.40.5 (dependencia directa; MSRV 1.95) toma CPU y memoria del proceso actual en un workload sintético en memoria; Tokio existente coordina tareas. `cargo check` para `x86_64-apple-darwin` pasó en el entorno actual; no acredita deployment mínimo ni prueba nativa en macOS Monterey. Hilos y disco se reportan como no medidos (`null`); no se añaden permisos ni tráfico de red.
 Fase 13: se reutilizan `rusqlite` con `backup` y SQLite integrado, `tempfile` y `libc`, sin dependencias o permisos adicionales. El laboratorio en disco requiere aislamiento verificado en macOS; Windows queda limitado al modo de metadatos hasta validar permisos privados. PostgreSQL y MySQL no requieren clientes ni servidores instalados.
 

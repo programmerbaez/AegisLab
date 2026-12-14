@@ -1,4 +1,18 @@
-# Estado — Fase 13 · Bases de datos
+# Estado — Fase 16 · Aplicaciones de escritorio
+
+## Fase 16 · Inspección estática parcial
+
+En **Nueva auditoría → Personalizada**, selecciona `Seguridad de aplicaciones de escritorio`, prepara el plan y autoriza la lectura del proyecto local registrado. El escáner reutiliza el recorrido acotado y sin seguimiento de enlaces. Si el proyecto autorizado es un directorio `.app`, inspecciona únicamente los archivos de texto UTF-8 admitidos; no abre ni ejecuta binarios. No admite rutas arbitrarias, archivos `.exe`/`.msi`, extracción de paquetes ni tráfico de red.
+
+La primera versión busca marcadores léxicos de creación de procesos, permisos WebView/CSP amplios, límites IPC de Tauri y entitlement de sandbox desactivado. Son heurísticas de baja confianza, no confirman vulnerabilidades ni demuestran el comportamiento efectivo. Las observaciones no incluyen fragmentos fuente y se integran con los hallazgos normales del orquestador. El informe indica archivos candidatos revisados y queda parcial si se alcanza un límite o se omiten entradas; cero archivos compatibles no equivale a una revisión limpia.
+
+**Límites:** no hay parser de paquetes, plist binario, entitlements semánticos, firma/integridad, adaptadores nativos macOS/Windows, evaluación de compatibilidad/distribución, permisos efectivos, almacenamiento/credenciales, dependencias dinámicas, recuperación, excepciones ni consumo de recursos. `.exe` y `.msi` no se analizan. Firma no verificada no significa archivo malicioso. Fase 06 mantiene bloqueada toda ejecución dinámica; tampoco se lanzan herramientas del sistema desde el motor.
+
+**Verificación · macOS actual:** `cargo fmt --all -- --check`, `cargo test --workspace --offline --locked` (126 pruebas en 3 suites), `cargo clippy --workspace --all-targets --offline --locked`, `cargo check -p aegislab --offline --locked --target x86_64-apple-darwin`, `npm run lint`, `npm run typecheck` y `npm run build` completados. Clippy solo mantiene el aviso previo de `workspace.package.authors`; Vite advierte que el bundle minificado supera 500 kB (727.63 kB). Los tests de escritorio usan fixtures sintéticos; no se ejecutaron binarios ni proyectos objetivo. Sin prueba gráfica, Windows, verificación nativa de firma ni validación en Monterey.
+
+---
+
+# Histórico — Fase 13 · Bases de datos
 
 ## Fase 15 · Rendimiento controlado (parcial)
 

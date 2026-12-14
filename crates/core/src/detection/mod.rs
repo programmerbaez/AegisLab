@@ -1,5 +1,8 @@
 mod rules;
 mod walk;
+pub(crate) mod desktop {
+    pub(crate) use super::walk::desktop_scan as scan;
+}
 pub(crate) use walk::{scan_dependencies, scan_secrets, Scope, SourceCache};
 
 use crate::Store;
